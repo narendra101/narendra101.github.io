@@ -7,6 +7,7 @@ import { Experience } from "./components/Experience";
 import { Skills } from "./components/Skills";
 import { Contact } from "./components/Contact";
 import { PortfolioGuide } from "./components/PortfolioGuide";
+import { CursorCompanion } from "./components/CursorCompanion";
 
 const FlythroughScene = lazy(() => import("./components/FlythroughScene").then((module) => ({ default: module.FlythroughScene })));
 
@@ -58,6 +59,7 @@ export function NewPortfolioApp() {
         <span>© {new Date().getFullYear()} Narendra Anyam · Built in a flow state.</span>
       </footer>
       <PortfolioGuide />
+      <CursorCompanion />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { Skills } from "./components/Skills";
 import { Experience } from "./components/Experience";
 import { Contact } from "./components/Contact";
 import { PortfolioGuide } from "./components/PortfolioGuide";
+import { CursorCompanion } from "./components/CursorCompanion";
 const Scene3D = lazy(() => import("./components/Scene3D").then((module) => ({ default: module.Scene3D })));
 
 export function ClassicApp() {
@@ -72,6 +73,7 @@ export function ClassicApp() {
         <p>© {new Date().getFullYear()} Narendra. Built with Passion & Caffeine.</p>
       </footer>
       <PortfolioGuide />
+      <CursorCompanion />
     </div>
   );
 }
