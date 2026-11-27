@@ -1,10 +1,12 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@1,300;1,400;1,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Playfair Display", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Manrope", "Inter", sans-serif;
 }
 
 @layer base {
@@ -20,6 +22,8 @@
     max-width: 100%;
   }
 
+  body { font-family: var(--font-display); }
+
   ::selection {
     @apply bg-orange-500/30 text-white;
   }
@@ -34,6 +38,125 @@
   ::-webkit-scrollbar-thumb {
     @apply bg-white/10 rounded-full hover:bg-orange-500/50 transition-colors;
   }
+}
+
+.hero { background: radial-gradient(ellipse at 78% 42%, rgba(113,48,17,.18), transparent 38%), linear-gradient(180deg,#080909 0%,#0a0a0a 100%); }
+.hero-grid { opacity:.2; background-image:linear-gradient(rgba(255,255,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.055) 1px,transparent 1px); background-size:76px 76px; mask-image:linear-gradient(to bottom,black,transparent 84%); }
+.hero-title { font-size:clamp(3.5rem,8vw,8rem); line-height:.96; max-width:940px; }
+.hero-orbit { z-index:0; border:1px solid rgba(249,115,22,.12); border-radius:50%; transform:rotate(-24deg); }
+.orbit-one { width:min(62vw,760px); height:min(62vw,760px); top:9%; right:-20%; animation:orbit 44s linear infinite; }
+.orbit-two { width:min(45vw,550px); height:min(45vw,550px); top:20%; right:-13%; border-style:dashed; opacity:.5; animation:orbit 70s linear infinite reverse; }
+@keyframes orbit { to { transform:rotate(336deg); } }
+.live-dot { width:7px;height:7px;border-radius:50%;background:#fb923c;box-shadow:0 0 15px #f97316;animation:live 2s ease-in-out infinite; }
+@keyframes live { 50% { box-shadow:0 0 4px #f97316;opacity:.55; } }
+.hero-cta { box-shadow:0 8px 32px rgba(249,115,22,.18);transition:box-shadow .3s,background .3s; }
+.hero-cta:hover { background:#fdba74;box-shadow:0 12px 42px rgba(249,115,22,.28); }
+.portrait-wrap { padding:12px; }
+.portrait-frame { aspect-ratio: .83; background:#171513; box-shadow:0 30px 100px rgba(0,0,0,.55); }
+.portrait-image { object-position:center 38%; transform:scale(1.025); transition:transform 1s cubic-bezier(.2,.8,.2,1),filter 1s; filter:saturate(.8); }
+.portrait-wrap:hover .portrait-image { transform:scale(1.07);filter:saturate(1); }
+.portrait-vignette { background:linear-gradient(180deg,rgba(0,0,0,.15),transparent 38%,rgba(0,0,0,.4)); }
+.portrait-ring { border:1px solid rgba(251,146,60,.38); transform:rotate(-11deg); }
+.portrait-ring:after { content:"";position:absolute;left:12%;top:3%;width:8px;height:8px;border-radius:50%;background:#fdba74;box-shadow:0 0 22px 6px rgba(249,115,22,.45); }
+.portrait-note,.portrait-index { z-index:2; }
+.work-section { background:linear-gradient(180deg,#0a0a0a,#0d0c0b 45%,#090909); }
+.section-kicker { color:#fb923c;font-family:"DM Mono",monospace;font-size:10px;letter-spacing:.22em;text-transform:uppercase; }
+.section-title { font-size:clamp(3rem,7vw,6.5rem);font-weight:600;line-height:.98;letter-spacing:-.075em; }
+.section-title span { color:rgba(255,255,255,.42); }
+.section-title i { color:#fb923c;font-style:normal; }
+.project-card { background:#111;box-shadow:0 15px 70px rgba(0,0,0,.25); }
+.project-art { height:300px;position:relative;overflow:hidden;background:#171717; }
+.project-art-wide { height:clamp(280px,45vw,550px); }
+.project-art img { height:100%;width:100%;object-fit:cover;object-position:top center;transition:transform 1s cubic-bezier(.2,.8,.2,1),filter .6s;filter:saturate(.76) contrast(1.02); }
+.project-card:hover .project-art img { transform:scale(1.045);filter:saturate(1) contrast(1.02); }
+.project-art-shade { position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.32),transparent 26%,transparent 60%,rgba(0,0,0,.48));pointer-events:none; }
+.project-number,.project-open { color:rgba(255,255,255,.84);text-shadow:0 1px 8px #000; }
+.project-meta { background:linear-gradient(100deg,rgba(255,255,255,.035),transparent); }
+.project-amber { --project-glow:rgba(190,91,27,.17); }
+.project-lilac { --project-glow:rgba(125,67,180,.15); }
+.project-blue { --project-glow:rgba(25,115,150,.14); }
+.project-card:before { content:"";position:absolute;inset:0 0 auto;height:2px;background:linear-gradient(90deg,transparent,var(--project-glow),transparent);z-index:2; }
+.site-nav { box-shadow:0 8px 34px rgba(0,0,0,.25); }
+
+@media (max-width: 767px) {
+  .hero-title { font-size:clamp(3.4rem,15vw,6rem); }
+  .portrait-wrap { width:min(88vw,440px);margin-top:1.5rem; }
+  .portrait-frame { aspect-ratio:.95; }
+  .orbit-one { width:90vw;height:90vw;right:-43%;top:25%; }
+  .orbit-two { width:68vw;height:68vw;right:-32%;top:32%; }
+  .project-art { height:245px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important; }
+}
+
+/* Scroll-linked flight version. All scene geometry is generated in Three.js. */
+.flight-portfolio { --flight-accent:#ffad6c; background:#080b0e; }
+.flight-background { opacity:.86; }
+.flight-background canvas { display:block; height:100%!important; width:100%!important; }
+.flight-background-shade { background:radial-gradient(ellipse at 50% 32%,transparent 0%,rgba(6,8,10,.1) 38%,rgba(6,8,10,.65) 100%),linear-gradient(180deg,rgba(7,9,11,.35),rgba(7,9,11,.25) 42%,rgba(7,9,11,.7)); }
+.flight-progress { background:linear-gradient(90deg,#ffb16f,#ff805b,#7fe1d6);box-shadow:0 0 14px rgba(255,161,101,.6); }
+.signal-nav a { text-decoration:none; }
+.signal-logo { display:grid;width:27px;height:27px;place-items:center;border-radius:50%;background:linear-gradient(145deg,#ffc17f,#f57d54);color:#121314;font-family:"DM Mono",monospace;font-size:13px; }
+.flight-hero { background:radial-gradient(ellipse at 68% 44%,rgba(232,112,63,.09),transparent 40%),linear-gradient(180deg,rgba(8,11,14,.16),rgba(8,11,14,.42)); }
+.flight-grid { opacity:.13;background-image:linear-gradient(rgba(220,234,233,.16) 1px,transparent 1px),linear-gradient(90deg,rgba(220,234,233,.16) 1px,transparent 1px);background-size:84px 84px;mask-image:linear-gradient(to bottom,black,transparent 84%); }
+.flight-glow { background:radial-gradient(ellipse at 90% 42%,color-mix(in srgb, #ffad6c calc(30% + var(--flight-hue)*.2%),transparent),transparent 42%); }
+.flight-led,.status-pulse { display:inline-block;width:7px;height:7px;border-radius:50%;background:#ffd29c;box-shadow:0 0 13px rgba(255,173,108,.75); }
+.status-pulse { width:8px;height:8px;animation:status-breathe 2.6s ease-in-out infinite; }
+@keyframes status-breathe { 50% { opacity:.45;box-shadow:0 0 4px rgba(255,173,108,.35); } }
+.flight-title { font-size:clamp(3.4rem,7.2vw,7.7rem);line-height:.99; }
+.flight-italic { color:#f3b782;font-family:"Playfair Display",serif;font-style:italic;font-weight:400;letter-spacing:-.085em; }
+.flight-gradient { color:transparent;background:linear-gradient(105deg,#f2bf8f,#ff855f 45%,#8cdcd2);background-clip:text; }
+.flight-button { background:linear-gradient(110deg,#ffc285,#fca36f);box-shadow:0 8px 34px rgba(248,148,95,.2);transition:transform .25s,box-shadow .25s; }
+.flight-button:hover { transform:translateY(-3px);box-shadow:0 13px 44px rgba(248,148,95,.28); }
+.flight-photo-frame { aspect-ratio:.86;box-shadow:0 35px 100px rgba(0,0,0,.4); }
+.flight-photo { object-position:center 34%;filter:saturate(.82) contrast(1.04);transition:filter .7s,transform 1.2s cubic-bezier(.2,.8,.2,1); }
+.flight-photo-frame:hover .flight-photo { filter:saturate(1);transform:scale(1.025); }
+.flight-photo-shade { background:linear-gradient(180deg,rgba(2,4,5,.14),transparent 45%,rgba(4,5,6,.38));pointer-events:none; }
+.photo-bracket { position:absolute;width:50px;height:50px;border-color:rgba(255,185,129,.65);pointer-events:none; }
+.bracket-a { left:-12px;top:-12px;border-left:1px solid;border-top:1px solid;border-radius:18px 0 0; }
+.bracket-b { right:-12px;bottom:-12px;border-right:1px solid;border-bottom:1px solid;border-radius:0 0 18px; }
+.flight-coordinate-badge { box-shadow:0 12px 40px rgba(0,0,0,.25); }
+.light-control { box-shadow:0 12px 36px rgba(0,0,0,.18); }
+.ambient-slider { height:3px;appearance:none;border-radius:99px;background:linear-gradient(90deg,#ffaa70,#ff896c,#89dfd7);cursor:pointer; }
+.ambient-slider::-webkit-slider-thumb { appearance:none;width:13px;height:13px;border-radius:50%;border:2px solid #f8f4ef;background:#101416;box-shadow:0 0 0 4px rgba(255,179,128,.18); }
+.ambient-slider::-moz-range-thumb { width:10px;height:10px;border-radius:50%;border:2px solid #f8f4ef;background:#101416;box-shadow:0 0 0 4px rgba(255,179,128,.18); }
+.flight-kicker { color:#f5b47d;font-family:"DM Mono",monospace;font-size:9px;letter-spacing:.2em;text-transform:uppercase; }
+.flight-manifest { background:linear-gradient(180deg,rgba(8,11,14,.15),rgba(8,11,14,.82)); }
+.flight-quote { background:rgba(8,11,14,.78); }
+.flight-quote-text { font-size:clamp(2.4rem,6vw,6.3rem);line-height:1.04;letter-spacing:-.068em;font-weight:500; }
+.flight-quote-text span { color:#fff; }
+.flight-quote-text em { color:#f3b782;font-family:"Playfair Display",serif;font-weight:400; }
+.flight-content-section { background:rgba(8,11,14,.79); }
+.flight-content-section #experience,.flight-content-section #skills,.flight-content-section #contact { background:transparent; }
+.flight-content-section #experience h2,.flight-content-section #skills h2 { color:#f4f2ed; }
+.flight-content-section #experience time { color:#f0b27d; }
+.flight-section-title { font-size:clamp(2.8rem,6vw,5.4rem);font-weight:600;line-height:1;letter-spacing:-.075em; }
+.flight-section-title span { color:rgba(255,255,255,.42); }
+.flight-section-title b { color:#ffad6c;font-weight:500; }
+.flight-portfolio #contact { background:rgba(8,11,14,.97); }
+.flight-portfolio #contact h2 { letter-spacing:-.07em; }
+.flight-portfolio footer a { text-decoration:none; }
+
+@media (max-width: 767px) {
+  .flight-title { font-size:clamp(3.5rem,15vw,6rem); }
+  .flight-hero { padding-top:125px; }
+  .flight-portrait-scene { width:min(82vw,390px);margin-bottom:2.5rem; }
+  .flight-photo-frame { aspect-ratio:.95; }
+  .flight-hero .light-control { bottom:16px; }
+  .flight-coordinate-badge { font-size:8px; }
+  .flight-quote-text { font-size:clamp(2.6rem,12vw,4.5rem); }
+}
+.guide-launcher { box-shadow:0 12px 44px rgba(0,0,0,.36),0 0 0 1px rgba(255,184,130,.05); }
+.guide-bot-icon,.guide-orbit { display:grid;place-items:center;color:#ffd2a4;background:rgba(255,173,108,.12);border:1px solid rgba(255,173,108,.26); }
+.guide-bot-icon { width:34px;height:34px;border-radius:12px; }
+.guide-orbit { width:34px;height:34px;border-radius:50%;position:relative; }
+.guide-orbit::after { content:"";position:absolute;inset:-4px;border:1px solid rgba(255,198,150,.2);border-radius:50%;animation:guide-orbit 7s linear infinite; }
+.guide-prompt { text-align:left; }
+@keyframes guide-orbit { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .guide-orbit::after { animation:none; } }
+@media (prefers-reduced-motion: reduce) {
+  .flight-portfolio *, .flight-portfolio *::before, .flight-portfolio *::after { animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important; }
 }
 
 .lenis.lenis-smooth {

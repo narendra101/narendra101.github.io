@@ -1,5 +1,4 @@
 import { motion } from "motion/react";
-import { cn } from "@/src/lib/utils";
 
 export const Navbar = () => {
   const navItems = [
@@ -14,15 +13,15 @@ export const Navbar = () => {
       initial={{ y: -100, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-      className="fixed top-6 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-full border border-white/10 bg-black/50 backdrop-blur-md"
+      className="site-nav fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full border border-white/10 bg-black/55 backdrop-blur-xl"
       id="main-nav"
     >
-      <ul className="flex items-center gap-8">
+      <ul className="flex items-center gap-5 sm:gap-8">
         {navItems.map((item) => (
           <li key={item.name}>
             <a
               href={item.href}
-              className="text-sm font-medium tracking-wider uppercase text-white/70 hover:text-orange-500 transition-colors"
+              className="text-[10px] sm:text-xs font-medium tracking-[.13em] uppercase text-white/70 hover:text-orange-300 transition-colors"
             >
               {item.name}
             </a>

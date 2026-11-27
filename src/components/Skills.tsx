@@ -1,5 +1,6 @@
+import { lazy, Suspense } from "react";
 import { motion } from "motion/react";
-import { AISkillsGlowCard } from "./skills/AISkillsGlowCard";
+const AISkillsGlowCard = lazy(() => import("./skills/AISkillsGlowCard").then((module) => ({ default: module.AISkillsGlowCard })));
 
 const skillCategories = [
   {
@@ -56,12 +57,9 @@ export const Skills = () => {
 
             if (idx === 0) {
               return (
-                <AISkillsGlowCard
-                  key={category.title}
-                  title={category.title}
-                  index={idx}
-                  skills={category.skills}
-                />
+                <Suspense key={category.title} fallback={<div className="min-h-64 rounded-2xl border border-orange-500/20 bg-white/[.02]" />}>
+                  <AISkillsGlowCard title={category.title} index={idx} skills={category.skills} />
+                </Suspense>
               );
             }
 
