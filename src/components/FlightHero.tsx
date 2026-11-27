@@ -39,10 +39,9 @@ export function FlightHero({ light, onLightChange }: FlightHeroProps) {
 
         <motion.div initial={{ opacity: 0, scale: .97, x: 26 }} animate={{ opacity: 1, scale: 1, x: 0 }} transition={{ duration: 1, delay: .2 }} className="flight-portrait-scene relative z-10 mx-auto w-full max-w-[440px] lg:mb-8 lg:ml-auto">
           <div className="portrait-coordinate absolute -left-5 top-16 hidden font-mono text-[9px] leading-5 tracking-[.14em] text-white/35 sm:block">PROFILE<br/>NA — 01</div>
-          <div className="flight-photo-frame relative overflow-hidden rounded-[220px_220px_30px_30px] border border-white/15 bg-[#191918] p-2">
-            <img src={portrait} alt="Narendra in his home workspace" className="flight-photo h-full w-full rounded-[210px_210px_24px_24px] object-cover" />
-            <div className="flight-photo-shade absolute inset-2 rounded-[210px_210px_24px_24px]" />
-            <div className="absolute inset-x-5 bottom-6 flex items-end justify-between rounded-2xl border border-white/10 bg-[#0a0b0c]/65 p-4 backdrop-blur-xl sm:inset-x-7 sm:bottom-8">
+          <div className="flight-photo-frame relative overflow-hidden rounded-full border border-white/25 bg-gradient-to-br from-orange-200/20 via-white/10 to-teal-200/20 p-2">
+            <img src={portrait} alt="Narendra in his home workspace" className="flight-photo h-full w-full rounded-full object-cover" />
+            <div className="absolute inset-x-7 bottom-5 flex items-end justify-between rounded-2xl border border-white/20 bg-[#15191b]/75 p-3 backdrop-blur-xl sm:inset-x-9 sm:bottom-8 sm:p-4">
               <div><span className="block font-mono text-[9px] uppercase tracking-[.2em] text-orange-200/75">Currently</span><span className="mt-1 block text-xs text-white/85">Data Engineer · Acuity Analytics</span></div>
               <span className="status-pulse mb-1" aria-label="Currently employed" />
             </div>

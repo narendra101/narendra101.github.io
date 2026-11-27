@@ -23,11 +23,11 @@ export function CursorCompanion() {
     const move = (event: PointerEvent) => {
       if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
       x.set(event.clientX); y.set(event.clientY); setActive(true);
-      const dx = event.clientX - previous.current.x;
-      const dy = event.clientY - previous.current.y;
+      const dx = event.clientX - window.innerWidth / 2;
+      const dy = event.clientY - 74;
       previous.current = { x: event.clientX, y: event.clientY };
       const now = performance.now();
-      if (now - lastMove > 28) { setGaze({ x: Math.max(-1, Math.min(1, dx / 16)), y: Math.max(-1, Math.min(1, dy / 16)) }); lastMove = now; }
+      if (now - lastMove > 24) { setGaze({ x: Math.max(-1, Math.min(1, dx / (window.innerWidth * .32))), y: Math.max(-1, Math.min(1, dy / (window.innerHeight * .28))) }); lastMove = now; }
       const target = event.target instanceof Element ? event.target.closest("a,button,[role=button],input,textarea,select,label") : null;
       setHovering(Boolean(target));
     };
@@ -51,10 +51,8 @@ export function CursorCompanion() {
 
   if (reduced) return null;
   return <>
-    <motion.div className={`cursor-buddy ${active ? "is-active" : ""} ${hovering ? "is-hovering" : ""}`} style={{ x: springX, y: springY }} aria-hidden="true">
-      <span className="cursor-eyes"><i className="cursor-eye"><b style={{ "--gaze-x": `${gaze.x * 2.5}px`, "--gaze-y": `${gaze.y * 2.5}px` } as CSSProperties}/></i><i className="cursor-eye"><b style={{ "--gaze-x": `${gaze.x * 2.5}px`, "--gaze-y": `${gaze.y * 2.5}px` } as CSSProperties}/></i></span>
-      <span className="cursor-core" />
-    </motion.div>
+    <div className="cursor-eyes-fixed" aria-hidden="true"><i className="cursor-eye"><b style={{ "--gaze-x": `${gaze.x * 4}px`, "--gaze-y": `${gaze.y * 4}px` } as CSSProperties}/></i><i className="cursor-eye"><b style={{ "--gaze-x": `${gaze.x * 4}px`, "--gaze-y": `${gaze.y * 4}px` } as CSSProperties}/></i></div>
+    <motion.div className={`cursor-buddy ${active ? "is-active" : ""} ${hovering ? "is-hovering" : ""}`} style={{ x: springX, y: springY }} aria-hidden="true"><span className="cursor-core" /></motion.div>
     <div className="cursor-splash-layer" aria-hidden="true">{splashes.map((drop) => <span key={drop.id} className="cursor-splash" style={{ left: drop.x, top: drop.y }}><i/><i/><i/><i/><i/><i/></span>)}</div>
   </>;
 }

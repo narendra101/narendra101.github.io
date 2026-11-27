@@ -38,7 +38,7 @@ export const Hero = () => {
         </div>
 
         <motion.div initial={{ opacity: 0, scale: .94, x: 22 }} animate={{ opacity: 1, scale: 1, x: 0 }} transition={{ duration: 1.1, delay: .2, ease: [0.22, 1, 0.36, 1] }} className="portrait-wrap relative mx-auto w-full max-w-[520px] lg:ml-auto">
-          <div className="portrait-frame relative overflow-hidden rounded-[48%_48%_28px_28px]">
+          <div className="portrait-frame relative overflow-hidden rounded-full border border-white/20">
             <img src={portrait} alt="Narendra in his home workspace" className="portrait-image h-full w-full object-cover" />
             <div className="portrait-vignette absolute inset-0" />
             <motion.div animate={reduceMotion ? undefined : { y: [0, -9, 0] }} transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }} className="portrait-note absolute bottom-6 left-5 rounded-2xl border border-white/15 bg-black/55 px-4 py-3 backdrop-blur-xl sm:bottom-9 sm:left-8">
