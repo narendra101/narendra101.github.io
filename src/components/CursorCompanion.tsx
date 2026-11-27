@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
 
 type Splash = { id: number; x: number; y: number };
@@ -51,7 +51,7 @@ export function CursorCompanion() {
 
   if (reduced) return null;
   return <>
-    <div className="cursor-eyes-fixed" aria-hidden="true"><i className="cursor-eye"><b style={{ "--gaze-x": `${gaze.x * 4}px`, "--gaze-y": `${gaze.y * 4}px` } as CSSProperties}/></i><i className="cursor-eye"><b style={{ "--gaze-x": `${gaze.x * 4}px`, "--gaze-y": `${gaze.y * 4}px` } as CSSProperties}/></i></div>
+    <div className="cursor-eyes-fixed" aria-hidden="true"><i className="cursor-eye"><span className="cursor-eye-pupil" style={{ transform: `translate3d(${gaze.x * 4}px, ${gaze.y * 4}px, 0)` }}/></i><i className="cursor-eye"><span className="cursor-eye-pupil" style={{ transform: `translate3d(${gaze.x * 4}px, ${gaze.y * 4}px, 0)` }}/></i></div>
     <motion.div className={`cursor-buddy ${active ? "is-active" : ""} ${hovering ? "is-hovering" : ""}`} style={{ x: springX, y: springY }} aria-hidden="true"><span className="cursor-core" /></motion.div>
     <div className="cursor-splash-layer" aria-hidden="true">{splashes.map((drop) => <span key={drop.id} className="cursor-splash" style={{ left: drop.x, top: drop.y }}><i/><i/><i/><i/><i/><i/></span>)}</div>
   </>;
