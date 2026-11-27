@@ -2,14 +2,19 @@ import { motion, useReducedMotion } from "motion/react";
 import { ArrowDown, MoveDownRight, MessageCircle } from "lucide-react";
 import portrait from "@/utils/images/narendra-portrait.jpeg";
 
-type FlightHeroProps = { light: number; onLightChange: (value: number) => void };
+type FlightHeroProps = { themeColor: string; onThemeChange: (value: string) => void };
 
-export function FlightHero({ light, onLightChange }: FlightHeroProps) {
+const themeSwatches = [
+  { name: "Apricot", value: "#ffad6c" },
+  { name: "Lagoon", value: "#75d8cb" },
+  { name: "Orchid", value: "#bda0ff" },
+  { name: "Coral", value: "#ff7f91" },
+];
+
+export function FlightHero({ themeColor, onThemeChange }: FlightHeroProps) {
   const reduceMotion = useReducedMotion();
   const words = ["data", "AI", "the web"];
-  const glow = light < 50
-    ? `radial-gradient(ellipse at 78% 45%, rgba(255, 153, 91, ${0.05 + (light / 50) * 0.08}), transparent 42%)`
-    : `radial-gradient(ellipse at 78% 45%, rgba(100, 211, 202, ${0.05 + ((100 - light) / 50) * 0.08}), transparent 42%)`;
+  const glow = `radial-gradient(ellipse at 78% 45%, color-mix(in srgb, ${themeColor} 17%, transparent), transparent 42%)`;
   return (
     <section id="home" className="flight-hero relative flex min-h-[980px] items-center overflow-hidden px-6 pb-28 pt-32 md:min-h-screen md:px-12 md:pt-28">
       <div className="flight-grid pointer-events-none absolute inset-0" />
@@ -47,10 +52,12 @@ export function FlightHero({ light, onLightChange }: FlightHeroProps) {
         </motion.div>
       </div>
 
-      <div className="light-control absolute bottom-20 left-6 z-20 w-[min(310px,calc(100%-3rem))] rounded-2xl border border-white/10 bg-black/35 px-4 py-3 backdrop-blur-xl md:bottom-12 md:left-12">
-        <div className="mb-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-[.15em] text-white/45"><label htmlFor="ambient-light">Shift the atmosphere</label><span>{light < 50 ? "EMBER" : "AURORA"}</span></div>
-        <input id="ambient-light" aria-label="Shift the flythrough light from ember to aurora" type="range" min="0" max="100" value={light} onChange={(event) => onLightChange(Number(event.target.value))} className="ambient-slider w-full" />
-        <div className="mt-1 flex justify-between font-mono text-[8px] uppercase tracking-[.13em] text-white/25"><span>Ember</span><span>Aurora</span></div>
+      <div className="theme-control absolute bottom-20 left-6 z-20 w-[min(290px,calc(100%-3rem))] rounded-2xl border border-white/10 bg-black/40 px-4 py-3 backdrop-blur-xl md:bottom-12 md:left-12">
+        <div className="flex items-center justify-between gap-3">
+          <div><label htmlFor="theme-color" className="block font-mono text-[9px] uppercase tracking-[.16em] text-white/65">Pick a theme color</label><span className="mt-1 block font-mono text-[9px] uppercase tracking-[.12em] text-white/35">Live scene + accents</span></div>
+          <div className="flex items-center gap-2"><span className="font-mono text-[9px] uppercase text-white/40">{themeColor}</span><input id="theme-color" aria-label="Choose portfolio theme color" type="color" value={themeColor} onChange={(event) => onThemeChange(event.target.value)} className="theme-color-input" /></div>
+        </div>
+        <div className="mt-3 flex items-center gap-2" aria-label="Quick theme colors">{themeSwatches.map((swatch) => <button key={swatch.value} type="button" aria-label={`${swatch.name} theme`} aria-pressed={themeColor.toLowerCase() === swatch.value} onClick={() => onThemeChange(swatch.value)} className={`theme-swatch ${themeColor.toLowerCase() === swatch.value ? "is-selected" : ""}`} style={{ backgroundColor: swatch.value }} />)}</div>
       </div>
       <div className="absolute bottom-5 right-6 z-10 hidden font-mono text-[9px] tracking-[.18em] text-white/25 sm:block md:right-12">SCROLL POSITION / 00—04</div>
     </section>
