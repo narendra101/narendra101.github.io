@@ -1,4 +1,4 @@
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { ArrowDown, ArrowUpRight, MoveUpRight } from "lucide-react";
 import portrait from "@/utils/images/narendra-portrait.jpeg";
 
@@ -8,7 +8,6 @@ const rise = {
 };
 
 export const Hero = () => {
-  const reduceMotion = useReducedMotion();
   return (
     <section id="home" className="hero relative min-h-screen overflow-hidden px-6 pb-16 pt-32 md:px-12">
       <div className="hero-grid pointer-events-none absolute inset-0" />
@@ -41,10 +40,6 @@ export const Hero = () => {
           <div className="portrait-frame relative overflow-hidden rounded-full border border-white/20">
             <img src={portrait} alt="Narendra in his home workspace" className="portrait-image h-full w-full object-cover" />
             <div className="portrait-vignette absolute inset-0" />
-            <motion.div animate={reduceMotion ? undefined : { y: [0, -9, 0] }} transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }} className="portrait-note absolute bottom-6 left-5 rounded-2xl border border-white/15 bg-black/55 px-4 py-3 backdrop-blur-xl sm:bottom-9 sm:left-8">
-              <span className="mb-1 block font-mono text-[9px] uppercase tracking-[.2em] text-orange-300">Currently</span>
-              <span className="text-xs text-white/85">Building with data & AI</span>
-            </motion.div>
             <div className="portrait-index absolute right-5 top-7 font-mono text-[10px] tracking-[.24em] text-white/60">NA — 01</div>
           </div>
           <div aria-hidden="true" className="portrait-ring absolute -inset-4 rounded-[50%_50%_34px_34px]" />

@@ -14,7 +14,6 @@ export function CursorCompanion() {
   const [hovering, setHovering] = useState(false);
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const [splashes, setSplashes] = useState<Splash[]>([]);
-  const previous = useRef({ x: 0, y: 0 });
   const serial = useRef(0);
 
   useEffect(() => {
@@ -23,11 +22,10 @@ export function CursorCompanion() {
     const move = (event: PointerEvent) => {
       if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
       x.set(event.clientX); y.set(event.clientY); setActive(true);
-      const dx = event.clientX - window.innerWidth / 2;
-      const dy = event.clientY - 74;
-      previous.current = { x: event.clientX, y: event.clientY };
+      const dx = (event.clientX - window.innerWidth / 2) / Math.max(1, window.innerWidth / 2);
+      const dy = (event.clientY - 74) / Math.max(1, window.innerHeight - 74);
       const now = performance.now();
-      if (now - lastMove > 24) { setGaze({ x: Math.max(-1, Math.min(1, dx / (window.innerWidth * .32))), y: Math.max(-1, Math.min(1, dy / (window.innerHeight * .28))) }); lastMove = now; }
+      if (now - lastMove > 16) { setGaze({ x: Math.max(-1, Math.min(1, dx)), y: Math.max(-1, Math.min(1, dy)) }); lastMove = now; }
       const target = event.target instanceof Element ? event.target.closest("a,button,[role=button],input,textarea,select,label") : null;
       setHovering(Boolean(target));
     };
@@ -51,7 +49,7 @@ export function CursorCompanion() {
 
   if (reduced) return null;
   return <>
-    <div className="cursor-eyes-fixed" aria-hidden="true"><i className="cursor-eye"><span className="cursor-eye-pupil" style={{ transform: `translate3d(${gaze.x * 4}px, ${gaze.y * 4}px, 0)` }}/></i><i className="cursor-eye"><span className="cursor-eye-pupil" style={{ transform: `translate3d(${gaze.x * 4}px, ${gaze.y * 4}px, 0)` }}/></i></div>
+    <div className="cursor-eyes-fixed" aria-hidden="true"><i className="cursor-eye"><span className="cursor-eye-pupil" style={{ left: `calc(50% + ${gaze.x * 5}px)`, top: `calc(50% + ${gaze.y * 5}px)` }}/></i><i className="cursor-eye"><span className="cursor-eye-pupil" style={{ left: `calc(50% + ${gaze.x * 5}px)`, top: `calc(50% + ${gaze.y * 5}px)` }}/></i></div>
     <motion.div className={`cursor-buddy ${active ? "is-active" : ""} ${hovering ? "is-hovering" : ""}`} style={{ x: springX, y: springY }} aria-hidden="true"><span className="cursor-core" /></motion.div>
     <div className="cursor-splash-layer" aria-hidden="true">{splashes.map((drop) => <span key={drop.id} className="cursor-splash" style={{ left: drop.x, top: drop.y }}><i/><i/><i/><i/><i/><i/></span>)}</div>
   </>;
