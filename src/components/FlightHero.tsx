@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowDown, Check, MoveDownRight, MessageCircle, Palette, X } from "lucide-react";
 import portrait from "@/utils/images/narendra-portrait.jpeg";
@@ -15,8 +15,22 @@ const themeSwatches = [
 export function FlightHero({ themeColor, onThemeChange }: FlightHeroProps) {
   const reduceMotion = useReducedMotion();
   const [themeOpen, setThemeOpen] = useState(false);
+  const themePickerRef = useRef<HTMLDivElement>(null);
   const words = ["data", "AI", "the web"];
   const glow = `radial-gradient(ellipse at 78% 45%, color-mix(in srgb, ${themeColor} 17%, transparent), transparent 42%)`;
+  useEffect(() => {
+    if (!themeOpen) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !themePickerRef.current?.contains(event.target)) setThemeOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setThemeOpen(false); };
+    document.addEventListener("pointerdown", closeOnOutside);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutside);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [themeOpen]);
   return (
     <section id="home" className="flight-hero relative flex min-h-[980px] items-center overflow-hidden px-6 pb-28 pt-32 md:min-h-screen md:px-12 md:pt-28">
       <div className="flight-grid pointer-events-none absolute inset-0" />
@@ -54,7 +68,7 @@ export function FlightHero({ themeColor, onThemeChange }: FlightHeroProps) {
         </motion.div>
       </div>
 
-      <div className="theme-picker fixed bottom-5 left-5 z-[65] md:bottom-7 md:left-7">
+      <div ref={themePickerRef} className="theme-picker fixed bottom-5 left-5 z-[65] md:bottom-7 md:left-7">
         <AnimatePresence>
           {themeOpen && <motion.div initial={{ opacity: 0, y: 12, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .97 }} transition={{ duration: .2 }} className="theme-panel mb-3 w-[min(290px,calc(100vw-2.5rem))] rounded-[23px] border border-white/12 bg-[#101416]/95 p-4 shadow-2xl shadow-black/50 backdrop-blur-2xl">
             <div className="mb-4 flex items-start justify-between"><div><p className="font-mono text-[9px] uppercase tracking-[.18em] text-white/45">Atmosphere lab · 01</p><h2 className="mt-1 text-sm font-semibold text-white">Choose your color</h2></div><button type="button" onClick={() => setThemeOpen(false)} aria-label="Close theme picker" className="rounded-full p-1.5 text-white/45 transition hover:bg-white/10 hover:text-white"><X size={15}/></button></div>

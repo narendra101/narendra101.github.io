@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowDown, ArrowUpRight, Bot, X } from "lucide-react";
 
@@ -13,12 +13,26 @@ const answers = [
 export function PortfolioGuide() {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
+  const guideRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const handler = () => setOpen(true);
     window.addEventListener("portfolio-guide:open", handler);
     return () => window.removeEventListener("portfolio-guide:open", handler);
   }, []);
-  return <div className="portfolio-guide fixed bottom-5 right-5 z-[70] sm:bottom-7 sm:right-7">
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !guideRef.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", closeOnOutside);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutside);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+  return <div ref={guideRef} className="portfolio-guide fixed bottom-5 right-5 z-[70] sm:bottom-7 sm:right-7">
     <AnimatePresence>
       {open && <motion.aside initial={{ opacity: 0, y: 18, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: .97 }} transition={{ duration: .22 }} role="dialog" aria-label="Bingo portfolio guide" className="guide-panel mb-3 w-[min(365px,calc(100vw-2.5rem))] overflow-hidden rounded-[25px] border border-white/12 bg-[#101416]/95 shadow-2xl shadow-black/50 backdrop-blur-2xl">
         <header className="flex items-center justify-between border-b border-white/10 px-5 py-4"><div className="flex items-center gap-3"><span className="guide-bot-icon"><Bot size={18}/></span><div><p className="text-sm font-semibold text-white">Bingo</p><p className="font-mono text-[9px] uppercase tracking-[.13em] text-emerald-200/60">Narendra’s guide · ready</p></div></div><button onClick={() => setOpen(false)} aria-label="Close guide" className="rounded-full p-2 text-white/45 transition hover:bg-white/10 hover:text-white"><X size={16}/></button></header>
