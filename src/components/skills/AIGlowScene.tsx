@@ -6,7 +6,7 @@ import * as THREE from "three";
 const NODE_COUNT = 24;
 const CONNECT_DISTANCE = 1.25;
 
-function NeuralNetwork() {
+function NeuralNetwork({ themeColor }: { themeColor?: string }) {
   const groupRef = useRef<THREE.Group>(null);
   const linesRef = useRef<THREE.LineSegments>(null);
   const pointsRef = useRef<THREE.Points>(null);
@@ -108,7 +108,7 @@ function NeuralNetwork() {
           />
         </bufferGeometry>
         <lineBasicMaterial
-          color="#fb923c"
+          color={themeColor ?? "#fb923c"}
           transparent
           opacity={0.45}
           blending={THREE.AdditiveBlending}
@@ -126,7 +126,7 @@ function NeuralNetwork() {
         </bufferGeometry>
         <pointsMaterial
           size={0.09}
-          color="#f97316"
+          color={themeColor ?? "#f97316"}
           transparent
           opacity={0.95}
           sizeAttenuation
@@ -139,7 +139,7 @@ function NeuralNetwork() {
   );
 }
 
-function EnergyCore() {
+function EnergyCore({ themeColor }: { themeColor?: string }) {
   const coreRef = useRef<THREE.Mesh>(null);
 
   useFrame((state) => {
@@ -154,7 +154,7 @@ function EnergyCore() {
       <mesh ref={coreRef}>
         <icosahedronGeometry args={[0.58, 1]} />
         <meshBasicMaterial
-          color="#f97316"
+          color={themeColor ?? "#f97316"}
           wireframe
           transparent
           opacity={0.55}
@@ -164,7 +164,7 @@ function EnergyCore() {
         <sphereGeometry args={[0.36, 32, 32]} />
         <MeshDistortMaterial
           color="#140800"
-          emissive="#f97316"
+          emissive={themeColor ?? "#f97316"}
           emissiveIntensity={2.5}
           roughness={0}
           metalness={0.9}
@@ -178,7 +178,7 @@ function EnergyCore() {
   );
 }
 
-function OrbitalRings() {
+function OrbitalRings({ themeColor }: { themeColor?: string }) {
   const ring1 = useRef<THREE.Mesh>(null);
   const ring2 = useRef<THREE.Mesh>(null);
 
@@ -199,7 +199,7 @@ function OrbitalRings() {
       <mesh ref={ring1}>
         <torusGeometry args={[1.55, 0.014, 8, 80]} />
         <meshBasicMaterial
-          color="#8b5cf6"
+          color={themeColor ?? "#8b5cf6"}
           transparent
           opacity={0.55}
           blending={THREE.AdditiveBlending}
@@ -208,7 +208,7 @@ function OrbitalRings() {
       <mesh ref={ring2}>
         <torusGeometry args={[1.85, 0.01, 8, 80]} />
         <meshBasicMaterial
-          color="#f97316"
+          color={themeColor ?? "#f97316"}
           transparent
           opacity={0.35}
           blending={THREE.AdditiveBlending}
@@ -218,19 +218,21 @@ function OrbitalRings() {
   );
 }
 
-export function AIGlowScene() {
+export function AIGlowScene({ themeColor }: { themeColor?: string }) {
+  const primary = themeColor ?? "#f97316";
+  const secondary = themeColor ?? "#8b5cf6";
   return (
     <group scale={0.55}>
       <ambientLight intensity={0.12} />
-      <pointLight position={[2, 2, 3]} intensity={1.2} color="#f97316" />
-      <pointLight position={[-2, -1, 2]} intensity={0.7} color="#8b5cf6" />
+      <pointLight position={[2, 2, 3]} intensity={1.2} color={primary} />
+      <pointLight position={[-2, -1, 2]} intensity={0.7} color={secondary} />
 
       <Sparkles
         count={60}
         scale={[3, 2, 1.2]}
         size={1.8}
         speed={0.35}
-        color="#f97316"
+        color={primary}
         opacity={0.5}
       />
       <Sparkles
@@ -238,13 +240,13 @@ export function AIGlowScene() {
         scale={[2.5, 1.5, 1]}
         size={1.2}
         speed={0.25}
-        color="#c4b5fd"
+        color={secondary}
         opacity={0.35}
       />
 
-      <EnergyCore />
-      <NeuralNetwork />
-      <OrbitalRings />
+      <EnergyCore themeColor={themeColor} />
+      <NeuralNetwork themeColor={themeColor} />
+      <OrbitalRings themeColor={themeColor} />
     </group>
   );
 }

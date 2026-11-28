@@ -195,6 +195,29 @@
 .flight-portfolio .guide-bot-icon,.flight-portfolio .guide-orbit { color:var(--theme-accent);background:color-mix(in srgb,var(--theme-accent) 13%,transparent);border-color:color-mix(in srgb,var(--theme-accent) 28%,transparent); }
 .flight-portfolio .guide-launcher { border-color:color-mix(in srgb,var(--theme-accent) 30%,transparent); }
 .flight-portfolio .cursor-core { border-color:color-mix(in srgb,var(--theme-accent) 80%,white);background:color-mix(in srgb,var(--theme-accent) 18%,transparent);box-shadow:0 0 15px color-mix(in srgb,var(--theme-accent) 45%,transparent); }
+.flight-portfolio #skills h3 { color:var(--theme-accent-strong);border-color:color-mix(in srgb,var(--theme-accent-strong) 20%,transparent); }
+.flight-portfolio #skills > div > div:first-child h2 + div,.flight-portfolio #experience > div > div:first-child h2 + div { background-color:var(--theme-accent-strong); }
+.flight-portfolio #skills .group .flex.flex-wrap > span:hover { border-color:var(--theme-accent-strong);color:var(--theme-accent-strong); }
+.flight-portfolio #experience time { color:var(--theme-accent-strong);background-color:color-mix(in srgb,var(--theme-accent-strong) 10%,transparent); }
+.flight-portfolio #experience .group:hover > div:first-child { border-color:var(--theme-accent-strong); }
+.flight-portfolio #experience .group > div:first-child > div.bg-orange-500 { background-color:var(--theme-accent-strong); }
+.theme-picker { filter:drop-shadow(0 14px 34px rgba(0,0,0,.28)); }
+.theme-launcher { min-height:46px;transition:border-color .2s,background .2s; }
+.theme-launcher:hover { border-color:color-mix(in srgb,var(--theme-accent) 55%,transparent); }
+.theme-launcher-orb { position:relative;z-index:0;display:grid;width:31px;height:31px;place-items:center;border-radius:50%;color:#101416;background:var(--theme-color); }
+.theme-launcher-orb::before { content:"";position:absolute;z-index:-1;inset:-4px;border:1px solid transparent;border-radius:50%;background:conic-gradient(from 0deg,var(--theme-color),rgba(255,255,255,.8),transparent,var(--theme-color)) border-box;mask:linear-gradient(#000 0 0) padding-box,linear-gradient(#000 0 0);mask-composite:exclude;animation:theme-orbit 5s linear infinite; }
+.theme-launcher-orb svg { filter:drop-shadow(0 1px 1px rgba(255,255,255,.25)); }
+.theme-panel { box-shadow:0 18px 60px rgba(0,0,0,.46),0 0 42px color-mix(in srgb,var(--theme-accent) 10%,transparent); }
+.theme-preview-orb { width:34px;height:34px;flex:none;border:1px solid rgba(255,255,255,.35);border-radius:50%;box-shadow:0 0 22px color-mix(in srgb,var(--theme-accent) 36%,transparent),inset 0 0 10px rgba(255,255,255,.18); }
+.theme-picker-wheel { position:relative;display:block;width:32px;height:32px;flex:none;border:2px solid rgba(255,255,255,.8);border-radius:50%;box-shadow:0 0 0 2px color-mix(in srgb,var(--theme-accent) 42%,transparent),0 0 15px color-mix(in srgb,var(--theme-accent) 34%,transparent);overflow:hidden;cursor:pointer; }
+.theme-picker-wheel input { position:absolute;inset:-10px;width:52px;height:52px;border:0;padding:0;opacity:0;cursor:pointer; }
+.theme-panel .theme-swatch { display:flex;width:100%;height:auto;flex-direction:column;align-items:center;gap:6px;border:0;background:transparent;box-shadow:none; }
+.theme-panel .theme-swatch > span { display:grid;width:32px;height:32px;place-items:center;border:1px solid rgba(255,255,255,.18);border-radius:50%;color:#151718;transition:transform .18s,box-shadow .18s; }
+.theme-panel .theme-swatch small { color:rgba(255,255,255,.42);font-family:"DM Mono",monospace;font-size:8px;letter-spacing:.08em;text-transform:uppercase; }
+.theme-panel .theme-swatch:hover > span { transform:scale(1.1); }
+.theme-panel .theme-swatch.is-selected > span { box-shadow:0 0 0 2px #111517,0 0 0 3px var(--theme-accent); }
+@keyframes theme-orbit { to { transform:rotate(360deg); } }
+@media (max-width:640px) { .theme-picker { left:12px;bottom:12px; }.theme-launcher { width:48px;height:48px;padding:0;justify-content:center;border-radius:50%; }.theme-launcher-label { display:none; }.theme-launcher-orb { width:30px;height:30px; } }
 @media (prefers-reduced-motion: reduce) {
   .flight-portfolio *, .flight-portfolio *::before, .flight-portfolio *::after { animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important; }
 }

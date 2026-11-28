@@ -18,7 +18,8 @@ export function NewPortfolioApp() {
   const [themeColor, setThemeColor] = useState("#ffad6c");
   const { scrollYProgress } = useScroll();
   const progress = useSpring(scrollYProgress, { stiffness: 90, damping: 26, restDelta: .001 });
-  const themeStyle = { "--theme-accent": themeColor } as CSSProperties;
+  const defaultSectionAccent = themeColor.toLowerCase() === "#ffad6c" ? "#f97316" : themeColor;
+  const themeStyle = { "--theme-accent": themeColor, "--theme-accent-strong": defaultSectionAccent } as CSSProperties;
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -51,9 +52,9 @@ export function NewPortfolioApp() {
             <div><h2 className="max-w-5xl text-3xl font-medium leading-tight tracking-[-.045em] text-white/90 md:text-5xl">I work across <span className="flight-italic">data platforms</span>, applied AI and full-stack products — connecting the parts so the whole thing feels effortless.</h2><p className="mt-6 max-w-2xl text-sm leading-relaxed text-white/50">From the first model and pipeline to the last interaction, I like making complicated systems easier to trust, understand and use.</p></div>
           </div>
         </section>
-        <div className="flight-content-section"><Experience /></div>
+        <div className="flight-content-section"><Experience themeColor={themeColor} /></div>
         <section className="flight-quote px-6 py-24 md:px-12 md:py-32"><div className="mx-auto max-w-[1180px]"><p className="flight-kicker mb-7">How I like to build / 002</p><p className="flight-quote-text max-w-6xl">Make the hard parts <span>quiet.</span> Make the useful parts <em>feel inevitable.</em></p></div></section>
-        <div className="flight-content-section"><Skills /></div>
+        <div className="flight-content-section"><Skills themeColor={themeColor} /></div>
         <div className="flight-content-section"><Contact /></div>
       </main>
       <footer className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 px-6 py-7 text-[10px] font-mono uppercase tracking-[.13em] text-white/30 md:px-12">

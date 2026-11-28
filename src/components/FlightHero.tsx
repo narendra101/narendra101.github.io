@@ -1,5 +1,6 @@
-import { motion, useReducedMotion } from "motion/react";
-import { ArrowDown, MoveDownRight, MessageCircle } from "lucide-react";
+import { useState, type CSSProperties } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowDown, Check, MoveDownRight, MessageCircle, Palette, X } from "lucide-react";
 import portrait from "@/utils/images/narendra-portrait.jpeg";
 
 type FlightHeroProps = { themeColor: string; onThemeChange: (value: string) => void };
@@ -13,6 +14,7 @@ const themeSwatches = [
 
 export function FlightHero({ themeColor, onThemeChange }: FlightHeroProps) {
   const reduceMotion = useReducedMotion();
+  const [themeOpen, setThemeOpen] = useState(false);
   const words = ["data", "AI", "the web"];
   const glow = `radial-gradient(ellipse at 78% 45%, color-mix(in srgb, ${themeColor} 17%, transparent), transparent 42%)`;
   return (
@@ -52,12 +54,15 @@ export function FlightHero({ themeColor, onThemeChange }: FlightHeroProps) {
         </motion.div>
       </div>
 
-      <div className="theme-control absolute bottom-20 left-6 z-20 w-[min(290px,calc(100%-3rem))] rounded-2xl border border-white/10 bg-black/40 px-4 py-3 backdrop-blur-xl md:bottom-12 md:left-12">
-        <div className="flex items-center justify-between gap-3">
-          <div><label htmlFor="theme-color" className="block font-mono text-[9px] uppercase tracking-[.16em] text-white/65">Pick a theme color</label><span className="mt-1 block font-mono text-[9px] uppercase tracking-[.12em] text-white/35">Live scene + accents</span></div>
-          <div className="flex items-center gap-2"><span className="font-mono text-[9px] uppercase text-white/40">{themeColor}</span><input id="theme-color" aria-label="Choose portfolio theme color" type="color" value={themeColor} onChange={(event) => onThemeChange(event.target.value)} className="theme-color-input" /></div>
-        </div>
-        <div className="mt-3 flex items-center gap-2" aria-label="Quick theme colors">{themeSwatches.map((swatch) => <button key={swatch.value} type="button" aria-label={`${swatch.name} theme`} aria-pressed={themeColor.toLowerCase() === swatch.value} onClick={() => onThemeChange(swatch.value)} className={`theme-swatch ${themeColor.toLowerCase() === swatch.value ? "is-selected" : ""}`} style={{ backgroundColor: swatch.value }} />)}</div>
+      <div className="theme-picker fixed bottom-5 left-5 z-[65] md:bottom-7 md:left-7">
+        <AnimatePresence>
+          {themeOpen && <motion.div initial={{ opacity: 0, y: 12, scale: .96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: .97 }} transition={{ duration: .2 }} className="theme-panel mb-3 w-[min(290px,calc(100vw-2.5rem))] rounded-[23px] border border-white/12 bg-[#101416]/95 p-4 shadow-2xl shadow-black/50 backdrop-blur-2xl">
+            <div className="mb-4 flex items-start justify-between"><div><p className="font-mono text-[9px] uppercase tracking-[.18em] text-white/45">Atmosphere lab · 01</p><h2 className="mt-1 text-sm font-semibold text-white">Choose your color</h2></div><button type="button" onClick={() => setThemeOpen(false)} aria-label="Close theme picker" className="rounded-full p-1.5 text-white/45 transition hover:bg-white/10 hover:text-white"><X size={15}/></button></div>
+            <div className="mb-4 flex items-center gap-3 rounded-2xl border border-white/[.08] bg-white/[.035] p-3"><span className="theme-preview-orb" style={{ backgroundColor: themeColor }} /><div className="min-w-0 flex-1"><span className="block text-[11px] font-medium text-white/80">Live atmosphere</span><span className="mt-1 block font-mono text-[9px] uppercase tracking-[.12em] text-white/35">{themeColor}</span></div><label className="theme-picker-wheel" style={{ backgroundColor: themeColor }} title="Choose a custom color"><input id="theme-color" aria-label="Choose custom theme color" type="color" value={themeColor} onChange={(event) => onThemeChange(event.target.value)} /></label></div>
+            <div className="grid grid-cols-4 gap-2" role="group" aria-label="Theme color presets">{themeSwatches.map((swatch) => <button key={swatch.value} type="button" aria-label={`${swatch.name} theme`} aria-pressed={themeColor.toLowerCase() === swatch.value} onClick={() => onThemeChange(swatch.value)} className={`theme-swatch ${themeColor.toLowerCase() === swatch.value ? "is-selected" : ""}`}><span style={{ backgroundColor: swatch.value }}>{themeColor.toLowerCase() === swatch.value && <Check size={13}/>}</span><small>{swatch.name}</small></button>)}</div>
+          </motion.div>}
+        </AnimatePresence>
+        <motion.button type="button" onClick={() => setThemeOpen((open) => !open)} whileHover={{ y: -2 }} whileTap={{ scale: .96 }} aria-label={themeOpen ? "Close theme picker" : "Open theme picker"} aria-expanded={themeOpen} className="theme-launcher flex items-center gap-2.5 rounded-full border border-white/15 bg-[#111517]/90 px-3 py-2.5 text-white shadow-xl shadow-black/35 backdrop-blur-xl"><span className="theme-launcher-orb" style={{ "--theme-color": themeColor } as CSSProperties}><Palette size={16}/></span><span className="theme-launcher-label text-left"><b className="block text-[10px] font-semibold">Theme</b><small className="block font-mono text-[8px] uppercase tracking-[.12em] text-white/40">Change color</small></span></motion.button>
       </div>
       <div className="absolute bottom-5 right-6 z-10 hidden font-mono text-[9px] tracking-[.18em] text-white/25 sm:block md:right-12">SCROLL POSITION / 00—04</div>
     </section>
