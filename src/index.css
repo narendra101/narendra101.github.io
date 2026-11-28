@@ -207,6 +207,10 @@
 .flight-portfolio #contact .group:hover { color:var(--theme-accent-strong); }
 .flight-portfolio #contact .group:hover > div { background-color:var(--theme-accent-strong); }
 .flight-portfolio #contact .grid a:hover { color:var(--theme-accent-strong);border-color:color-mix(in srgb,var(--theme-accent-strong) 42%,transparent);box-shadow:0 10px 30px color-mix(in srgb,var(--theme-accent-strong) 10%,transparent); }
+.flight-portfolio .guide-prompt:hover,.flight-portfolio .guide-prompt:focus-visible { border-color:color-mix(in srgb,var(--theme-accent) 55%,transparent);color:var(--theme-accent); }
+.flight-portfolio .guide-prompt[aria-pressed="true"] { border-color:color-mix(in srgb,var(--theme-accent) 52%,transparent);background:color-mix(in srgb,var(--theme-accent) 10%,transparent);color:var(--theme-accent); }
+.flight-portfolio .mobile-nav-menu a:hover,.flight-portfolio .mobile-nav-menu a:focus-visible { background:color-mix(in srgb,var(--theme-accent) 10%,transparent);color:var(--theme-accent); }
+.flight-portfolio .mobile-nav-menu a:hover > span:last-child,.flight-portfolio .mobile-nav-menu a:focus-visible > span:last-child { color:color-mix(in srgb,var(--theme-accent) 70%,white); }
 .theme-picker { filter:drop-shadow(0 14px 34px rgba(0,0,0,.28)); }
 .theme-launcher { min-height:46px;transition:border-color .2s,background .2s; }
 .theme-launcher:hover { border-color:color-mix(in srgb,var(--theme-accent) 55%,transparent); }
