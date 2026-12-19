@@ -7,7 +7,7 @@ const projects = [
     number: "01",
     tagline: "A calm, local-first personal command center.",
     description:
-      "Plan tasks on a list or a board, track time, keep a calendar and a stopwatch in one place. It saves on your device, works offline, and can sync between devices.",
+      "Plan tasks on a list or a board, track time, keep a calendar and a stopwatch in one place. It saves on your device, works offline, and needs no account or server.",
     tags: ["React", "TypeScript", "Tauri", "PWA", "Local-first"],
     href: "https://narendra101.github.io/strivex/",
     linkLabel: "Open the app",
