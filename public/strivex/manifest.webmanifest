@@ -1,0 +1,10 @@
+{
+  "name": "Strivex — Personal Workspace",
+  "short_name": "Strivex",
+  "description": "Your local-first personal productivity workspace.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#111318",
+  "icons": [{ "src": "./strivex-mark.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }, { "src": "./strivex.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }]
+}

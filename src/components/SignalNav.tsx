@@ -4,6 +4,7 @@ import { Menu, X } from "lucide-react";
 
 const items = [
   ["Journey", "#experience"],
+  ["Projects", "#projects"],
   ["Stack", "#skills"],
   ["About", "#about"],
   ["Contact", "#contact"],

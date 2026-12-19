@@ -6,6 +6,7 @@ import { SignalNav } from "./components/SignalNav";
 import { FlightHero } from "./components/FlightHero";
 import { Experience } from "./components/Experience";
 import { Skills } from "./components/Skills";
+import { Projects } from "./components/Projects";
 import { Contact } from "./components/Contact";
 import { PortfolioGuide } from "./components/PortfolioGuide";
 import { CursorCompanion } from "./components/CursorCompanion";
@@ -54,6 +55,7 @@ export function NewPortfolioApp() {
         </section>
         <div className="flight-content-section"><Experience themeColor={themeColor} /></div>
         <section className="flight-quote px-6 py-24 md:px-12 md:py-32"><div className="mx-auto max-w-[1180px]"><p className="flight-kicker mb-7">How I like to build / 002</p><p className="flight-quote-text max-w-6xl">Make the hard parts <span>quiet.</span> Make the useful parts <em>feel inevitable.</em></p></div></section>
+        <div className="flight-content-section"><Projects themeColor={themeColor} /></div>
         <div className="flight-content-section"><Skills themeColor={themeColor} /></div>
         <div className="flight-content-section"><Contact /></div>
       </main>
