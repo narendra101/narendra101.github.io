@@ -15,7 +15,12 @@ import type { BezierNode, BlendMode, Box, Keyframe, Mode, MotionState, ObjectTyp
 import { History } from "./history";
 import { BRUSH_PRESETS, ERASER_PRESET, StrokeEngine, blurAt, symmetryPoints } from "./brush";
 import type { SymmetryMode } from "./brush";
-import { boundsOf, centerOf, drawObject, fontString, hitTopObject, nodesFromPoints, objectsToSvg, resolveEndpoints, selectionBounds, simplifyPoints, wrapText } from "./vector";
+import { anchorFromPoint, anchorPoint, boundsOf, centerOf, connectorHead, drawObject, fontString, hitTopObject, nodesFromPoints, objectsToSvg, resolveConnector, resolveEndpoints, selectionBounds, simplifyPoints, wrapText } from "./vector";
+import { connectorLabelBox, encodeBends } from "./connectors";
+import type { Point } from "./connectors";
+import { alignToGuides } from "./guides";
+import type { AlignmentGuides } from "./guides";
+import type { Arrowhead, ConnectorRoute } from "./types";
 import { FILTER_PRESETS, bakePhoto, isPhotoDefault } from "./photo";
 import { drawPixelBlock, drawPixelEllipse, drawPixelRect, floodFill, gifFromCanvases, linePoints, makeSpriteSheet } from "./pixels";
 import { composeDocument, drawLabelForTarget, drawRasterContent, drawVectorContent, sampleAnim } from "./compose";
@@ -167,6 +172,21 @@ interface DragState {
   nodeIndex?: number; frameIndex?: number; lastPx?: number; lastPy?: number; erase?: boolean;
   shapeTool?: string; objType?: ObjectType; isPanel?: boolean; snap?: boolean;
   pinchCenter?: { x: number; y: number }; pinchDist?: number; pinchZoom?: number; pinchX?: number; pinchY?: number;
+  connectorType?: "line" | "arrow";
+  connectorIndex?: number;
+  connectorPoints?: Point[];
+  connectorId?: string;
+  startLines?: Record<string, VecObject>;
+}
+interface LineDraft {
+  type: "line" | "arrow";
+  points: Point[];
+  cursor: Point;
+  startId?: string;
+  startNorm?: Point;
+  endId?: string;
+  endNorm?: Point;
+  style?: Pick<VecObject, "stroke" | "strokeWidth" | "lineStyle" | "dashed" | "endHead">;
 }
 
 function isLightHex(hex: string): boolean {
@@ -256,9 +276,12 @@ export function DrawingStudio() {
   const cancelExportRef = useRef(false);
   const spaceRef = useRef(false);
   const penRef = useRef<{ points: PenPoint[] } | null>(null);
+  const lineDraftRef = useRef<LineDraft | null>(null);
+  const guidesRef = useRef<AlignmentGuides>({});
   const selectionRef = useRef<RasterSelection | null>(null);
   const clipboardRef = useRef<{ canvas: HTMLCanvasElement; x: number; y: number } | null>(null);
   const objectClipboardRef = useRef<string | null>(null);
+  const styleClipboardRef = useRef<Partial<VecObject> | null>(null);
   const textEditRef = useRef<TextEditState | null>(null);
   const coalesceRef = useRef<{ key: string; time: number; box: { before: string; after: string } } | null>(null);
   const layerCoalesceRef = useRef<{ key: string; time: number; box: { undo: Partial<PaintLayer>; redo: Partial<PaintLayer> }; id: string } | null>(null);
@@ -302,6 +325,8 @@ export function DrawingStudio() {
   const [showGrid, setShowGrid] = useState(false);
   const [showRulers, setShowRulers] = useState(true);
   const [snap, setSnap] = useState(true);
+  const [toolLocked, setToolLocked] = useState(false);
+  const [hasCopiedStyle, setHasCopiedStyle] = useState(false);
   const [showRaster, setShowRaster] = useState(true);
   const [showLeft, setShowLeft] = useState(true);
   const [showRight, setShowRight] = useState(() => window.innerWidth > 860);
@@ -360,6 +385,14 @@ export function DrawingStudio() {
   useEffect(() => {
     scheduleRender();
   }, [onion, showGrid, showRulers, symmetry, tool, focusMode, showLeft, showRight, scheduleRender]);
+
+  useEffect(() => {
+    if (lineDraftRef.current && tool !== lineDraftRef.current.type) {
+      lineDraftRef.current = null;
+      bump();
+      scheduleRender();
+    }
+  }, [tool, bump, scheduleRender]);
 
   useEffect(() => {
     if (focusMode) focusExitRef.current?.focus({ preventScroll: true });
@@ -908,6 +941,7 @@ export function DrawingStudio() {
   }
 
   function newDocument(width: number, height: number, bg: string) {
+    lineDraftRef.current = null;
     const d = docRef.current!;
     runWithSnapshot("New document", () => {
       d.width = width;
@@ -1229,6 +1263,7 @@ export function DrawingStudio() {
     }
     if (frames.length === 0) frames.push(makeCanvas(width, height));
     if (isCancelled()) return;
+    lineDraftRef.current = null;
     const d = docRef.current!;
     d.width = width;
     d.height = height;
@@ -1907,6 +1942,24 @@ export function DrawingStudio() {
         ctx.stroke();
         ctx.restore();
       }
+      const lineDraft = lineDraftRef.current;
+      if (lineDraft) {
+        const points = [...lineDraft.points, lineDraft.cursor];
+        const preview = makeConnector(lineDraft.type, points);
+        if (lineDraft.style) Object.assign(preview, lineDraft.style);
+        drawObject(ctx, preview, []);
+        ctx.save();
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = ACCENT;
+        ctx.lineWidth = 1.5 / v.zoom;
+        for (const p of points) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 4 / v.zoom, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
     ctx.restore();
     ctx.restore();
@@ -2080,6 +2133,19 @@ export function DrawingStudio() {
         ctx.lineWidth = 1.2;
         ctx.strokeRect(r.x + 0.5, r.y + 0.5, Math.max(1, r.w), Math.max(1, r.h));
         if (tool === "select") {
+          const line = selObjs.length === 1 && (selObjs[0].type === "line" || selObjs[0].type === "arrow") ? selObjs[0] : null;
+          if (line) {
+            for (const handle of connectorHandlePoints(resolveConnector(line, d.objects))) {
+              const p = S(handle.point.x, handle.point.y);
+              ctx.fillStyle = handle.midpoint ? "#ffcfad" : "#ffffff";
+              ctx.strokeStyle = ACCENT;
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, handle.midpoint ? 3.5 : 5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+          } else {
           for (const hd of HANDLES) {
             const hx = r.x + hd.fx * r.w;
             const hy = r.y + hd.fy * r.h;
@@ -2091,7 +2157,8 @@ export function DrawingStudio() {
             ctx.fill();
             ctx.stroke();
           }
-          if (selObjs.length === 1) {
+          }
+          if (selObjs.length === 1 && !line) {
             const rx = r.x + r.w / 2;
             const ry = r.y - 26;
             ctx.strokeStyle = ACCENT;
@@ -2120,6 +2187,24 @@ export function DrawingStudio() {
         }
         ctx.restore();
       }
+    }
+
+    if (guidesRef.current.x !== undefined || guidesRef.current.y !== undefined) {
+      ctx.save();
+      ctx.strokeStyle = "#f472b6";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      if (guidesRef.current.x !== undefined) {
+        const x = S(guidesRef.current.x, 0).x;
+        ctx.moveTo(x, 0); ctx.lineTo(x, ch);
+      }
+      if (guidesRef.current.y !== undefined) {
+        const y = S(0, guidesRef.current.y).y;
+        ctx.moveTo(0, y); ctx.lineTo(cw, y);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
 
     if (tool === "pen" && mode === "vector" && penCount > 0) {
@@ -2178,11 +2263,92 @@ export function DrawingStudio() {
   function startVectorDrag(ids: string[], pt: { x: number; y: number }) {
     const d = docRef.current!;
     const startPos: Record<string, { x: number; y: number }> = {};
+    const startLines: Record<string, VecObject> = {};
     for (const id of ids) {
       const o = d.objects.find((v) => v.id === id);
-      if (o) startPos[id] = { x: o.x, y: o.y };
+      if (o) {
+        startPos[id] = { x: o.x, y: o.y };
+        if (o.type === "line" || o.type === "arrow") {
+          const e = resolveEndpoints(o, d.objects);
+          startLines[id] = { ...o, x: e.x1, y: e.y1, w: e.x2 - e.x1, h: e.y2 - e.y1 };
+        }
+      }
     }
-    dragRef.current = { kind: "vector-drag", sx: pt.x, sy: pt.y, beforeObjects: JSON.stringify(d.objects), startPos, startIds: ids, snap };
+    const startBox = selectionBounds(d.objects.filter((o) => ids.includes(o.id)), d.objects) ?? undefined;
+    dragRef.current = { kind: "vector-drag", sx: pt.x, sy: pt.y, beforeObjects: JSON.stringify(d.objects), startPos, startLines, startIds: ids, startBox, snap };
+  }
+
+  function connectorHandlePoints(points: Point[]) {
+    const handles: { point: Point; index: number; midpoint: boolean }[] = [];
+    points.forEach((point, index) => {
+      handles.push({ point, index, midpoint: false });
+      const next = points[index + 1];
+      if (next) handles.push({ point: { x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 }, index: index + 1, midpoint: true });
+    });
+    return handles;
+  }
+
+  function startConnectorHandle(pt: Point, alt: boolean): boolean {
+    const d = docRef.current!;
+    const selected = selectedIdsRef.current;
+    const obj = selected.length === 1 ? d.objects.find((o) => o.id === selected[0]) : undefined;
+    if (!obj || obj.locked || (obj.type !== "line" && obj.type !== "arrow")) return false;
+    const points = resolveConnector(obj, d.objects);
+    const hit = connectorHandlePoints(points).find((h) => Math.hypot(h.point.x - pt.x, h.point.y - pt.y) <= 9 / viewRef.current.zoom);
+    if (!hit) return false;
+    if (alt && !hit.midpoint && hit.index > 0 && hit.index < points.length - 1) {
+      const next = points.filter((_, i) => i !== hit.index);
+      mutateObjects("Remove line point", () => {
+        obj.route = "straight";
+        obj.bends = encodeBends(next[0], next[next.length - 1], next.slice(1, -1));
+      });
+      scheduleRender();
+      return true;
+    }
+    const next = points.map((p) => ({ ...p }));
+    if (hit.midpoint) next.splice(hit.index, 0, hit.point);
+    dragRef.current = {
+      kind: "connector-handle", connectorId: obj.id, connectorIndex: hit.index,
+      connectorPoints: next, beforeObjects: JSON.stringify(d.objects), moved: false, sx: pt.x, sy: pt.y,
+    };
+    return true;
+  }
+
+  function writeConnectorPoints(obj: VecObject, points: Point[]) {
+    const a = points[0], b = points[points.length - 1];
+    obj.x = a.x; obj.y = a.y; obj.w = b.x - a.x; obj.h = b.y - a.y;
+    obj.route = "straight";
+    obj.bends = encodeBends(a, b, points.slice(1, -1));
+  }
+
+  function reverseConnector(obj: VecObject) {
+    mutateObjects("Reverse line direction", () => {
+      const points = resolveConnector(obj, docRef.current!.objects).reverse();
+      [obj.startId, obj.endId] = [obj.endId, obj.startId];
+      [obj.startNorm, obj.endNorm] = [obj.endNorm, obj.startNorm];
+      writeConnectorPoints(obj, points);
+    });
+    scheduleRender();
+  }
+
+  function continueConnector(obj: VecObject) {
+    const points = resolveConnector(obj, docRef.current!.objects);
+    const end = points[points.length - 1];
+    const type = obj.type === "line" ? "line" : "arrow";
+    lineDraftRef.current = {
+      type, points: [{ ...end }], cursor: { ...end }, startId: obj.endId ?? undefined, startNorm: obj.endNorm,
+      style: { stroke: obj.stroke, strokeWidth: obj.strokeWidth, lineStyle: obj.lineStyle, dashed: obj.dashed, endHead: obj.endHead },
+    };
+    setSelectedIds([]);
+    setTool(type);
+    if (window.innerWidth <= 860) setShowRight(false);
+    bump();
+    scheduleRender();
+    toast("Click to add points. Enter finishes, Esc cancels.");
+  }
+
+  function finishCreation() {
+    if (modeRef.current !== "whiteboard" || !toolLocked || toolRef.current === "select") setTool("select");
   }
 
   function startVectorHandleDrag(handle: string, pt: { x: number; y: number }) {
@@ -2337,7 +2503,7 @@ export function DrawingStudio() {
     d.objects.push(obj);
     pushObjectsHistory("Add sticky note", before, JSON.stringify(d.objects));
     setSelectedIds([obj.id]);
-    setTool("select");
+    finishCreation();
     bump();
     scheduleRender();
   }
@@ -2347,6 +2513,7 @@ export function DrawingStudio() {
     const hit = hitTopObject(d.objects, pt, 6 / viewRef.current.zoom);
     if (!hit) return;
     mutateObjects("Erase object", (objects) => {
+      detachRemovedBindings(objects, [hit.id]);
       const idx = objects.findIndex((o) => o.id === hit.id);
       if (idx >= 0) objects.splice(idx, 1);
     });
@@ -2356,27 +2523,12 @@ export function DrawingStudio() {
   }
 
   function objectHoverDots(obj: VecObject) {
-    const b = boundsOf(obj, docRef.current!.objects);
-    return [
-      { x: b.x + b.w / 2, y: b.y, norm: { x: 0.5, y: 0 } },
-      { x: b.x + b.w, y: b.y + b.h / 2, norm: { x: 1, y: 0.5 } },
-      { x: b.x + b.w / 2, y: b.y + b.h, norm: { x: 0.5, y: 1 } },
-      { x: b.x, y: b.y + b.h / 2, norm: { x: 0, y: 0.5 } },
-    ];
+    return [{ x: 0.5, y: 0 }, { x: 1, y: 0.5 }, { x: 0.5, y: 1 }, { x: 0, y: 0.5 }]
+      .map((norm) => ({ ...anchorPoint(obj, norm), norm }));
   }
 
   function normOnBorder(obj: VecObject, pt: { x: number; y: number }) {
-    const b = boundsOf(obj, docRef.current!.objects);
-    const nx = clamp(b.w ? (pt.x - b.x) / b.w : 0.5, 0, 1);
-    const ny = clamp(b.h ? (pt.y - b.y) / b.h : 0.5, 0, 1);
-    const sides = [
-      { norm: { x: nx, y: 0 }, d: ny },
-      { norm: { x: nx, y: 1 }, d: 1 - ny },
-      { norm: { x: 0, y: ny }, d: nx },
-      { norm: { x: 1, y: ny }, d: 1 - nx },
-    ].sort((a, b2) => a.d - b2.d);
-    const norm = sides[0].norm;
-    return { norm, point: { x: b.x + norm.x * b.w, y: b.y + norm.y * b.h } };
+    return anchorFromPoint(obj, pt);
   }
 
   function hoverDotAt(pt: { x: number; y: number }) {
@@ -2389,14 +2541,19 @@ export function DrawingStudio() {
     return null;
   }
 
-  function startConnector(pt: { x: number; y: number }) {
+  function connectorTarget(pt: Point, exclude?: string) {
+    const shapes = docRef.current!.objects.filter((o) => o.id !== exclude && o.type !== "line" && o.type !== "arrow" && o.type !== "path" && o.type !== "frame");
+    const hit = hitTopObject(shapes, pt, 14 / viewRef.current.zoom);
+    return hit ? { obj: hit, ...normOnBorder(hit, pt) } : null;
+  }
+
+  function startConnector(pt: Point, type: "line" | "arrow" = "arrow") {
     const d = docRef.current!;
-    const hit = hitTopObject(d.objects, pt, 20 / viewRef.current.zoom);
+    const hit = connectorTarget(pt);
     if (hit) {
-      const nb = normOnBorder(hit, pt);
-      dragRef.current = { kind: "connector", sx: nb.point.x, sy: nb.point.y, ex: pt.x, ey: pt.y, startAnchor: { id: hit.id, x: nb.point.x, y: nb.point.y }, startNorm: nb.norm, snapId: null, beforeObjects: JSON.stringify(d.objects) };
+      dragRef.current = { kind: "connector", connectorType: type, sx: hit.point.x, sy: hit.point.y, ex: hit.point.x, ey: hit.point.y, startAnchor: { id: hit.obj.id, x: hit.point.x, y: hit.point.y }, startNorm: hit.norm, snapId: null, beforeObjects: JSON.stringify(d.objects) };
     } else {
-      dragRef.current = { kind: "connector", sx: pt.x, sy: pt.y, ex: pt.x, ey: pt.y, startAnchor: { x: pt.x, y: pt.y }, snapId: null, beforeObjects: JSON.stringify(d.objects) };
+      dragRef.current = { kind: "connector", connectorType: type, sx: pt.x, sy: pt.y, ex: pt.x, ey: pt.y, startAnchor: { x: pt.x, y: pt.y }, snapId: null, beforeObjects: JSON.stringify(d.objects) };
     }
     scheduleRender();
   }
@@ -2404,6 +2561,49 @@ export function DrawingStudio() {
   function startConnectorFromDot(dot: { obj: VecObject; x: number; y: number; norm: { x: number; y: number } }) {
     const d = docRef.current!;
     dragRef.current = { kind: "connector", sx: dot.x, sy: dot.y, ex: dot.x, ey: dot.y, startAnchor: { id: dot.obj.id, x: dot.x, y: dot.y }, startNorm: dot.norm, snapId: null, beforeObjects: JSON.stringify(d.objects) };
+    scheduleRender();
+  }
+
+  function makeConnector(type: "line" | "arrow", points: Point[], startId?: string, startNorm?: Point, endId?: string, endNorm?: Point): VecObject {
+    const start = points[0], end = points[points.length - 1];
+    return defaultObject(type, {
+      id: uid("obj"), x: start.x, y: start.y, w: end.x - start.x, h: end.y - start.y,
+      fill: "none", stroke: fg, strokeWidth: Math.max(2, shapeStrokeWidth),
+      startId: startId ?? null, endId: endId ?? null, startNorm, endNorm,
+      bends: encodeBends(start, end, points.slice(1, -1)),
+    });
+  }
+
+  function finishLineDraft(includeCursor = true) {
+    const draft = lineDraftRef.current;
+    if (!draft) return;
+    lineDraftRef.current = null;
+    const points = [...draft.points];
+    const last = points[points.length - 1];
+    if (includeCursor && Math.hypot(draft.cursor.x - last.x, draft.cursor.y - last.y) > 2 / viewRef.current.zoom) points.push(draft.cursor);
+    if (points.length > 1 && Math.hypot(points[0].x - points[points.length - 1].x, points[0].y - points[points.length - 1].y) > 0.01) {
+      const d = docRef.current!;
+      const before = JSON.stringify(d.objects);
+      const obj = makeConnector(draft.type, points, draft.startId, draft.startNorm, includeCursor ? draft.endId : undefined, includeCursor ? draft.endNorm : undefined);
+      if (draft.style) Object.assign(obj, draft.style);
+      d.objects.push(obj);
+      pushObjectsHistory("Add " + draft.type, before, JSON.stringify(d.objects));
+      setSelectedIds([obj.id]);
+      finishCreation();
+    }
+    bump();
+    scheduleRender();
+  }
+
+  function updateLineDraft(pt: Point, shift: boolean, alt: boolean) {
+    const draft = lineDraftRef.current;
+    if (!draft) return;
+    const last = draft.points[draft.points.length - 1];
+    const constrained = constrainPoint("line", last.x, last.y, pt.x, pt.y, shift);
+    const hit = alt ? null : connectorTarget({ x: constrained.ex, y: constrained.ey }, draft.startId);
+    draft.cursor = hit?.point ?? { x: constrained.ex, y: constrained.ey };
+    draft.endId = hit?.obj.id;
+    draft.endNorm = hit?.norm;
     scheduleRender();
   }
 
@@ -2424,6 +2624,10 @@ export function DrawingStudio() {
   }
 
   function openTextEdit(obj: VecObject, isNew: boolean, before: string) {
+    if (obj.type === "line" || obj.type === "arrow") {
+      obj.textColor ??= obj.stroke;
+      obj.labelBackground ??= docRef.current!.bg === "transparent" ? "#ffffff" : docRef.current!.bg;
+    }
     updateTextEdit({ id: obj.id, value: obj.text ?? "", before, isNew, fixedBox: obj.type !== "text" });
   }
 
@@ -2458,7 +2662,7 @@ export function DrawingStudio() {
       afterHistory();
       return;
     }
-    if (te.isNew) setTool("select");
+    if (te.isNew) finishCreation();
     setSelectedIds([obj.id]);
     pushObjectsHistory(te.isNew ? "Add text" : "Edit text", te.before, JSON.stringify(d.objects));
     bump();
@@ -2664,16 +2868,11 @@ export function DrawingStudio() {
       return;
     }
     if (items.length === 0) return;
-    const newIds: string[] = [];
+    let newIds: string[] = [];
     mutateObjects("Paste objects", (objects) => {
-      for (const item of items) {
-        const copy = JSON.parse(JSON.stringify(item)) as VecObject;
-        copy.id = uid("obj");
-        copy.x += 16;
-        copy.y += 16;
-        newIds.push(copy.id);
-        objects.push(copy);
-      }
+      const copies = cloneBoardObjects(items, objects);
+      newIds = copies.map((o) => o.id);
+      objects.push(...copies);
     });
     setSelectedIds(newIds);
     bump();
@@ -2727,11 +2926,23 @@ export function DrawingStudio() {
   function deleteObjects(ids: string[]) {
     if (ids.length === 0) return;
     mutateObjects("Delete object", (objects) => {
+      detachRemovedBindings(objects, ids);
       for (let i = objects.length - 1; i >= 0; i--) if (ids.includes(objects[i].id)) objects.splice(i, 1);
     });
     setSelectedIds([]);
     bump();
     scheduleRender();
+  }
+
+  function detachRemovedBindings(objects: VecObject[], ids: string[]) {
+    for (const obj of objects) {
+      if (obj.type !== "line" && obj.type !== "arrow") continue;
+      if (!ids.includes(obj.startId ?? "") && !ids.includes(obj.endId ?? "")) continue;
+      const e = resolveEndpoints(obj, objects);
+      obj.x = e.x1; obj.y = e.y1; obj.w = e.x2 - e.x1; obj.h = e.y2 - e.y1;
+      if (ids.includes(obj.startId ?? "")) { obj.startId = null; obj.startNorm = undefined; }
+      if (ids.includes(obj.endId ?? "")) { obj.endId = null; obj.endNorm = undefined; }
+    }
   }
 
   function deleteSelection() {
@@ -2748,23 +2959,78 @@ export function DrawingStudio() {
   function duplicateObjects() {
     const ids = selectedIdsRef.current;
     if (ids.length === 0) return;
-    const newIds: string[] = [];
+    let newIds: string[] = [];
     mutateObjects("Duplicate", (objects) => {
-      const copies: VecObject[] = [];
-      for (const o of objects) {
-        if (!ids.includes(o.id)) continue;
-        const copy = JSON.parse(JSON.stringify(o)) as VecObject;
-        copy.id = uid("obj");
-        copy.x += 16;
-        copy.y += 16;
-        copies.push(copy);
-        newIds.push(copy.id);
-      }
+      const copies = cloneBoardObjects(objects.filter((o) => ids.includes(o.id)), objects);
+      newIds = copies.map((o) => o.id);
       objects.push(...copies);
     });
     setSelectedIds(newIds);
     bump();
     scheduleRender();
+  }
+
+  function cloneBoardObjects(items: VecObject[], all: VecObject[]): VecObject[] {
+    const ids = new Map(items.map((o) => [o.id, uid("obj")]));
+    const groups = new Map<string, string>();
+    return items.map((o) => {
+      const copy = structuredClone(o);
+      copy.id = ids.get(o.id)!;
+      if (o.groupId) {
+        if (!groups.has(o.groupId)) groups.set(o.groupId, uid("group"));
+        copy.groupId = groups.get(o.groupId);
+      }
+      if (o.type === "line" || o.type === "arrow") {
+        const e = resolveEndpoints(o, all);
+        copy.x = e.x1; copy.y = e.y1; copy.w = e.x2 - e.x1; copy.h = e.y2 - e.y1;
+        copy.startId = o.startId ? ids.get(o.startId) ?? null : null;
+        copy.endId = o.endId ? ids.get(o.endId) ?? null : null;
+      }
+      copy.x += 16; copy.y += 16;
+      return copy;
+    });
+  }
+
+  function groupSelection(ungroup = false) {
+    const ids = selectedIdsRef.current;
+    if (!ids.length || (!ungroup && ids.length < 2)) return;
+    const groupId = uid("group");
+    mutateObjects(ungroup ? "Ungroup objects" : "Group objects", (objects) => {
+      for (const o of objects) if (ids.includes(o.id)) o.groupId = ungroup ? undefined : groupId;
+    });
+    scheduleRender();
+  }
+
+  function groupMembers(obj: VecObject, individual = false): string[] {
+    if (!obj.groupId || individual) return [obj.id];
+    return docRef.current!.objects.filter((o) => o.groupId === obj.groupId && !o.locked && o.visible !== false).map((o) => o.id);
+  }
+
+  function copyObjectStyle() {
+    const obj = docRef.current!.objects.find((o) => selectedIdsRef.current.includes(o.id));
+    if (!obj) return;
+    const { fill, stroke, strokeWidth, opacity, radius, lineStyle, fillStyle, dashed, fontFamily, fontSize, bold, italic, textColor, startHead, endHead } = obj;
+    styleClipboardRef.current = { fill, stroke, strokeWidth, opacity, radius, lineStyle, fillStyle, dashed, fontFamily, fontSize, bold, italic, textColor, startHead, endHead };
+    setHasCopiedStyle(true);
+    toast("Style copied.");
+  }
+
+  function pasteObjectStyle() {
+    const style = styleClipboardRef.current;
+    if (!style || !selectedIdsRef.current.length) return;
+    updateSelectedObject(style, "pasteStyle", "Paste style");
+    toast("Style applied.");
+  }
+
+  function lockSelection() {
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    mutateObjects("Lock objects", (objects) => {
+      for (const obj of objects) if (ids.includes(obj.id)) obj.locked = true;
+    });
+    setSelectedIds([]);
+    scheduleRender();
+    toast("Objects locked. Unlock them in the Objects panel.");
   }
 
   function reorderObjects(kind: "front" | "back" | "forward" | "backward") {
@@ -2862,7 +3128,18 @@ export function DrawingStudio() {
       const sel = objects.filter((o) => ids.includes(o.id));
       const box = selectionBounds(sel, objects);
       if (!box) return;
+      const linePoints = new Map(sel.filter((o) => o.type === "line" || o.type === "arrow").map((o) => [o.id, resolveConnector(o, objects)]));
       for (const o of sel) {
+        const points = linePoints.get(o.id);
+        if (points) {
+          const reflected = points.map((p) => horizontal
+            ? { x: 2 * box.x + box.w - p.x, y: p.y }
+            : { x: p.x, y: 2 * box.y + box.h - p.y });
+          writeConnectorPoints(o, reflected);
+          if (!ids.includes(o.startId ?? "")) { o.startId = null; o.startNorm = undefined; }
+          if (!ids.includes(o.endId ?? "")) { o.endId = null; o.endNorm = undefined; }
+          continue;
+        }
         const b = boundsOf(o, objects);
         if (horizontal) {
           const cx = b.x + b.w / 2;
@@ -2885,6 +3162,15 @@ export function DrawingStudio() {
               n.inY = -n.inY;
               n.outY = -n.outY;
             }
+          }
+        }
+      }
+      for (const o of objects) {
+        for (const key of ["startNorm", "endNorm"] as const) {
+          const target = key === "startNorm" ? o.startId : o.endId;
+          const norm = o[key];
+          if (target && ids.includes(target) && norm) {
+            o[key] = horizontal ? { x: 1 - norm.x, y: norm.y } : { x: norm.x, y: 1 - norm.y };
           }
         }
       }
@@ -3093,6 +3379,7 @@ export function DrawingStudio() {
   }
 
   function cancelPointerEdit() {
+    guidesRef.current = {};
     const drag = dragRef.current;
     if (!drag) return;
     const d = docRef.current!;
@@ -3221,6 +3508,17 @@ export function DrawingStudio() {
     if (e.pointerType === "mouse" && e.button === 2) return;
     const v = viewRef.current;
     const pt = { x: (lp.x - v.x) / v.zoom, y: (lp.y - v.y) / v.zoom };
+    if (lineDraftRef.current && e.button === 0 && !spaceRef.current) {
+      updateLineDraft(pt, e.shiftKey, e.altKey);
+      const draft = lineDraftRef.current;
+      const last = draft.points[draft.points.length - 1];
+      if (Math.hypot(draft.cursor.x - last.x, draft.cursor.y - last.y) > 3 / v.zoom) {
+        if (draft.endId) finishLineDraft();
+        else { draft.points.push({ ...draft.cursor }); bump(); }
+      }
+      scheduleRender();
+      return;
+    }
     dragRef.current = null;
     if (spaceRef.current || e.button === 1 || tool === "hand") {
       dragRef.current = { kind: "pan", startSx: lp.x, startSy: lp.y, viewX: v.x, viewY: v.y };
@@ -3242,6 +3540,7 @@ export function DrawingStudio() {
       return;
     }
     const objectMode = currentMode === "whiteboard" || currentMode === "vector" || currentMode === "comic" || currentMode === "motion";
+    if (tool === "select" && currentMode !== "motion" && startConnectorHandle(pt, e.altKey)) return;
     if (objectMode && (tool === "select" || tool === "arrow" || tool === "connector")) {
       const dot = hoverDotAt(pt);
       if (dot) {
@@ -3254,16 +3553,18 @@ export function DrawingStudio() {
         startRasterMove(pt);
         return;
       }
-      const handle = handleAtScreen(lp.x, lp.y);
+      const selectedLine = selectedIdsRef.current.length === 1 && doc.objects.some((o) => o.id === selectedIdsRef.current[0] && (o.type === "line" || o.type === "arrow"));
+      const handle = selectedLine ? null : handleAtScreen(lp.x, lp.y);
       if (handle) {
         startVectorHandleDrag(handle, pt);
         return;
       }
       const hit = hitTopObject(doc.objects, pt, 8 / v.zoom);
       if (hit) {
+        const members = groupMembers(hit, e.altKey || currentMode === "motion");
         let ids: string[];
-        if (e.shiftKey) ids = selectedIds.includes(hit.id) ? selectedIds.filter((id) => id !== hit.id) : [...selectedIds, hit.id];
-        else ids = selectedIds.includes(hit.id) ? selectedIds : [hit.id];
+        if (e.shiftKey) ids = selectedIds.includes(hit.id) ? selectedIds.filter((id) => !members.includes(id)) : Array.from(new Set([...selectedIds, ...members]));
+        else ids = selectedIds.includes(hit.id) ? selectedIds : members;
         setSelectedIds(ids);
         if (ids.length === 0) return;
         if (currentMode === "motion") {
@@ -3340,12 +3641,12 @@ export function DrawingStudio() {
         placeSticky(pt);
         return;
       }
-      if (tool === "rect" || tool === "diamond" || tool === "ellipse" || tool === "line") {
+      if (tool === "rect" || tool === "diamond" || tool === "ellipse") {
         startObjectCreate(pt, e.shiftKey, tool as ObjectType, false);
         return;
       }
-      if (tool === "arrow" || tool === "connector") {
-        startConnector(pt);
+      if (tool === "arrow" || tool === "connector" || tool === "line") {
+        startConnector(pt, tool === "line" ? "line" : "arrow");
         return;
       }
       if (tool === "shape") {
@@ -3408,6 +3709,10 @@ export function DrawingStudio() {
     const lp = localPoint(e);
     if (pointersRef.current.has(e.pointerId)) pointersRef.current.set(e.pointerId, lp);
     const v0 = viewRef.current;
+    if (lineDraftRef.current && !dragRef.current) {
+      updateLineDraft({ x: (lp.x - v0.x) / v0.zoom, y: (lp.y - v0.y) / v0.zoom }, e.shiftKey, e.altKey);
+      return;
+    }
     if (coordRef.current) coordRef.current.textContent = `${Math.floor((lp.x - v0.x) / v0.zoom)}, ${Math.floor((lp.y - v0.y) / v0.zoom)}`;
     const d = dragRef.current;
     if (!d) {
@@ -3500,6 +3805,8 @@ export function DrawingStudio() {
       case "vector-drag": {
         let dx = pt.x - d.sx!;
         let dy = pt.y - d.sy!;
+        const rawDx = dx, rawDy = dy;
+        guidesRef.current = {};
         if (d.snap && (modeRef.current === "whiteboard" || modeRef.current === "comic")) {
           // Snap the dragged object's top-left corner to the grid, not just the pointer delta.
           const anchor = d.startPos?.[(d.startIds ?? [])[0] ?? ""];
@@ -3513,14 +3820,56 @@ export function DrawingStudio() {
             dy = Math.round(dy / GRID) * GRID;
           }
         }
+        if (d.snap && modeRef.current === "whiteboard" && d.startBox) {
+          const box = d.startBox;
+          const moving = { ...box, x: box.x + rawDx, y: box.y + rawDy };
+          const objects = docRef.current!.objects;
+          const targets = objects.filter((o) => !d.startIds?.includes(o.id) && o.visible !== false && o.type !== "frame").map((o) => boundsOf(o, objects));
+          const aligned = alignToGuides(moving, targets, 6 / viewRef.current.zoom);
+          if (aligned.guides.x !== undefined) dx = rawDx + aligned.dx;
+          if (aligned.guides.y !== undefined) dy = rawDy + aligned.dy;
+          guidesRef.current = aligned.guides;
+        }
         for (const id of d.startIds ?? []) {
           const o = docRef.current!.objects.find((x) => x.id === id);
           const s = d.startPos?.[id];
           if (o && s) {
-            o.x = s.x + dx;
-            o.y = s.y + dy;
+            const line = d.startLines?.[id];
+            if (line) {
+              o.x = line.x + dx; o.y = line.y + dy; o.w = line.w; o.h = line.h;
+              const moving = Math.abs(dx) + Math.abs(dy) > 0.01;
+              o.startId = !moving || d.startIds?.includes(line.startId ?? "") ? line.startId : null;
+              o.endId = !moving || d.startIds?.includes(line.endId ?? "") ? line.endId : null;
+              o.startNorm = line.startNorm; o.endNorm = line.endNorm;
+            } else {
+              o.x = s.x + dx;
+              o.y = s.y + dy;
+            }
           }
         }
+        scheduleRender();
+        return;
+      }
+      case "connector-handle": {
+        const obj = docRef.current!.objects.find((o) => o.id === d.connectorId);
+        const points = d.connectorPoints;
+        const index = d.connectorIndex;
+        if (!obj || !points || index == null) return;
+        if (!d.moved && Math.hypot(pt.x - (d.sx ?? pt.x), pt.y - (d.sy ?? pt.y)) < 3 / viewRef.current.zoom) return;
+        const last = points.length - 1;
+        const isEnd = index === 0 || index === last;
+        const hit = isEnd && !e.altKey ? connectorTarget(pt, obj.id) : null;
+        let next = hit?.point ?? pt;
+        if (e.shiftKey) {
+          const neighbor = points[index === 0 ? 1 : index - 1];
+          const c = constrainPoint("line", neighbor.x, neighbor.y, next.x, next.y, true);
+          next = { x: c.ex, y: c.ey };
+        }
+        points[index] = next;
+        if (index === 0) { obj.startId = hit?.obj.id ?? null; obj.startNorm = hit?.norm; }
+        if (index === last) { obj.endId = hit?.obj.id ?? null; obj.endNorm = hit?.norm; }
+        writeConnectorPoints(obj, points);
+        d.moved = true;
         scheduleRender();
         return;
       }
@@ -3648,8 +3997,14 @@ export function DrawingStudio() {
       case "connector": {
         d.ex = pt.x;
         d.ey = pt.y;
-        const hit = hitTopObject(docRef.current!.objects, pt, 18 / viewRef.current.zoom);
-        d.snapId = hit && hit.id !== d.startAnchor?.id ? hit.id : null;
+        const hit = e.altKey ? null : connectorTarget(pt, d.startAnchor?.id);
+        d.snapId = hit?.obj.id ?? null;
+        if (e.shiftKey) {
+          const c = constrainPoint("line", d.sx!, d.sy!, pt.x, pt.y, true);
+          d.ex = c.ex;
+          d.ey = c.ey;
+          d.snapId = null;
+        }
         scheduleRender();
         return;
       }
@@ -3681,6 +4036,7 @@ export function DrawingStudio() {
   }
 
   function onPointerUp(e: ReactPointerEvent<HTMLCanvasElement>) {
+    guidesRef.current = {};
     pointersRef.current.delete(e.pointerId);
     const d = dragRef.current;
     if (!d) return;
@@ -3756,12 +4112,16 @@ export function DrawingStudio() {
         else docNow.objects.push(obj);
         pushObjectsHistory(d.isPanel ? "Add panel" : obj.type === "frame" ? "Add frame" : `Add ${obj.type}`, d.beforeObjects!, JSON.stringify(docNow.objects));
         setSelectedIds([obj.id]);
-        setTool("select");
+        finishCreation();
         bump();
         break;
       }
       case "vector-drag":
         pushObjectsHistory("Move", d.beforeObjects!, JSON.stringify(docNow.objects));
+        bump();
+        break;
+      case "connector-handle":
+        if (d.moved && d.beforeObjects) pushObjectsHistory("Edit line points", d.beforeObjects, JSON.stringify(docNow.objects));
         bump();
         break;
       case "vector-resize":
@@ -3779,9 +4139,9 @@ export function DrawingStudio() {
           if (o.locked) return false;
           const ob = boundsOf(o, docNow.objects);
           return ob.x < b.x + b.w && ob.x + ob.w > b.x && ob.y < b.y + b.h && ob.y + ob.h > b.y;
-        }).map((o) => o.id);
+        }).flatMap((o) => groupMembers(o));
         if (d.shift) setSelectedIds((prev) => Array.from(new Set([...prev, ...picked])));
-        else setSelectedIds(picked);
+        else setSelectedIds(Array.from(new Set(picked)));
         bump();
         break;
       }
@@ -3858,13 +4218,23 @@ export function DrawingStudio() {
         docNow.objects.push(obj);
         pushObjectsHistory("Freehand path", d.beforeObjects!, JSON.stringify(docNow.objects));
         setSelectedIds([obj.id]);
-        setTool("select");
+        finishCreation();
         bump();
         break;
       }
       case "connector": {
         const startAnchor = d.startAnchor;
         if (!startAnchor) break;
+        if (Math.hypot((d.ex ?? 0) - startAnchor.x, (d.ey ?? 0) - startAnchor.y) < 5 / viewRef.current.zoom) {
+          lineDraftRef.current = {
+            type: d.connectorType ?? "arrow", points: [{ x: startAnchor.x, y: startAnchor.y }],
+            cursor: { x: startAnchor.x, y: startAnchor.y }, startId: startAnchor.id, startNorm: d.startNorm,
+          };
+          setTool(d.connectorType ?? "arrow");
+          bump();
+          scheduleRender();
+          break;
+        }
         const endObj = d.snapId ? docNow.objects.find((o) => o.id === d.snapId) : undefined;
         const startObj = startAnchor.id ? docNow.objects.find((o) => o.id === startAnchor.id) : undefined;
         const sx = startAnchor.x;
@@ -3879,11 +4249,11 @@ export function DrawingStudio() {
           ey = nb.point.y;
         }
         if (!startObj && !endObj && Math.hypot(ex - sx, ey - sy) < 8) break;
-        const obj = defaultObject("arrow", { id: uid("obj"), x: sx, y: sy, w: ex - sx, h: ey - sy, fill: "none", stroke: fg, strokeWidth: Math.max(2, shapeStrokeWidth), startId: startAnchor.id ?? null, endId: d.snapId ?? null, startNorm: d.startNorm, endNorm, arrowEnd: true });
+        const obj = makeConnector(d.connectorType ?? "arrow", [{ x: sx, y: sy }, { x: ex, y: ey }], startAnchor.id, d.startNorm, d.snapId ?? undefined, endNorm);
         docNow.objects.push(obj);
         pushObjectsHistory("Add connector", d.beforeObjects!, JSON.stringify(docNow.objects));
         setSelectedIds([obj.id]);
-        setTool("select");
+        finishCreation();
         bump();
         break;
       }
@@ -3911,6 +4281,10 @@ export function DrawingStudio() {
 
   function onDoubleClick(e: ReactMouseEvent<HTMLCanvasElement>) {
     if (modal) return;
+    if (lineDraftRef.current) {
+      finishLineDraft();
+      return;
+    }
     if (tool === "pen") {
       finishPen(false);
       return;
@@ -3924,7 +4298,7 @@ export function DrawingStudio() {
       startTextAt(pt);
       return;
     }
-    const editable = ["text", "sticky", "bubble", "thought", "caption", "frame", "rect", "roundRect", "ellipse", "diamond", "triangle", "star"];
+    const editable = ["text", "sticky", "bubble", "thought", "caption", "frame", "rect", "roundRect", "ellipse", "diamond", "triangle", "star", "line", "arrow"];
     setSelectedIds([hit.id]);
     if (editable.includes(hit.type) && !hit.locked) {
       openTextEdit(hit, false, JSON.stringify(docRef.current!.objects));
@@ -3936,6 +4310,7 @@ export function DrawingStudio() {
   function switchMode(next: Mode) {
     if (next === modeRef.current) return;
     if (penRef.current) finishPen(false);
+    lineDraftRef.current = null;
     if (dragRef.current) cancelPointerEdit();
     setMotionPlaying(false);
     setPixelPlaying(false);
@@ -4045,6 +4420,12 @@ export function DrawingStudio() {
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key;
     const lower = key.toLowerCase();
+    if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV")) {
+      e.preventDefault();
+      if (e.code === "KeyC") copyObjectStyle();
+      else pasteObjectStyle();
+      return;
+    }
     if (mod && lower === "k") {
       e.preventDefault();
       setModal("commands");
@@ -4122,7 +4503,7 @@ export function DrawingStudio() {
     }
     if (mod && lower === "g") {
       e.preventDefault();
-      setSnap((v) => !v);
+      groupSelection(e.shiftKey);
       return;
     }
     if (mod) return;
@@ -4140,7 +4521,18 @@ export function DrawingStudio() {
       finishPen(false);
       return;
     }
+    if (key === "Enter" && lineDraftRef.current) {
+      e.preventDefault();
+      finishLineDraft();
+      return;
+    }
     if (key === "Escape") {
+      if (lineDraftRef.current) {
+        lineDraftRef.current = null;
+        bump();
+        scheduleRender();
+        return;
+      }
       if (focusMode) {
         setFocusMode(false);
         return;
@@ -4737,8 +5129,13 @@ export function DrawingStudio() {
             </div>
           )}
           {(mode === "whiteboard" || mode === "comic") && (
-            <button type="button" title="Snap to grid (Ctrl G)" onClick={() => setSnap((v) => !v)} className={chipBtn + (snap ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")}>
+            <button type="button" title="Snap to grid and alignment guides" onClick={() => setSnap((v) => !v)} className={chipBtn + (snap ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")}>
               Snap
+            </button>
+          )}
+          {mode === "whiteboard" && (
+            <button type="button" title="Keep the current drawing tool active after creating a shape" aria-pressed={toolLocked} onClick={() => setToolLocked((v) => !v)} className={chipBtn + (toolLocked ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")}>
+              <Lock className="h-3.5 w-3.5" /> Lock tool
             </button>
           )}
           {mode === "photo" && tool === "crop" && (
@@ -4828,6 +5225,7 @@ export function DrawingStudio() {
               const obj = doc.objects.find((o) => o.id === textEdit.id);
               if (!obj) return null;
               const v = viewRef.current;
+              const box = obj.type === "line" || obj.type === "arrow" ? connectorLabelBox(obj, resolveConnector(obj, doc.objects)) : obj;
               return (
                 <textarea
                   key={textEdit.id}
@@ -4864,10 +5262,12 @@ export function DrawingStudio() {
                   spellCheck={false}
                   className="ds-textarea"
                   style={{
-                    left: v.x + obj.x * v.zoom,
-                    top: v.y + obj.y * v.zoom,
-                    width: Math.max(160, obj.w * v.zoom + 28),
-                    height: Math.max(36, obj.h * v.zoom + 8),
+                    left: obj.type === "line" || obj.type === "arrow"
+                      ? v.x + (box.x + box.w / 2) * v.zoom - Math.max(160, box.w * v.zoom + 28) / 2
+                      : v.x + obj.x * v.zoom,
+                    top: v.y + box.y * v.zoom,
+                    width: Math.max(160, box.w * v.zoom + 28),
+                    height: Math.max(36, box.h * v.zoom + 8),
                     fontSize: Math.max(10, (obj.fontSize ?? 24) * v.zoom),
                     fontFamily: obj.fontFamily || "Manrope",
                     fontWeight: obj.bold ? 700 : 400,
@@ -4883,6 +5283,14 @@ export function DrawingStudio() {
             <button ref={focusExitRef} type="button" onClick={() => setFocusMode(false)} className="ds-glass absolute right-3 top-8 z-30 inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/70 transition hover:border-white/30 hover:text-white">
               <X className="h-3.5 w-3.5" /> Exit focus mode
             </button>
+          )}
+
+          {lineDraftRef.current && (
+            <div className="ds-glass absolute bottom-3 left-1/2 z-30 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-[11px] text-white/80 shadow-xl">
+              <span>Click to add points</span>
+              <button type="button" className={chipBtn} disabled={lineDraftRef.current.points.length < 2} onClick={() => finishLineDraft(false)}>Finish</button>
+              <button type="button" className={chipBtn} onClick={() => { lineDraftRef.current = null; bump(); scheduleRender(); }}>Cancel</button>
+            </div>
           )}
 
           <div className="pointer-events-none absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5">
@@ -5049,9 +5457,54 @@ export function DrawingStudio() {
                         <>
                           <div className="space-y-2.5">
                             <SliderRow label="Opacity" value={Math.round((single.opacity ?? 1) * 100)} min={0} max={100} onChange={(v) => patch({ opacity: v / 100 }, "opacity")} display={`${Math.round((single.opacity ?? 1) * 100)}%`} />
-                            <SliderRow label="Rotation" value={Math.round(single.rotation ?? 0)} min={-180} max={180} onChange={(v) => patch({ rotation: v }, "rotation")} display={`${Math.round(single.rotation ?? 0)}°`} />
+                            {single.type !== "line" && single.type !== "arrow" && <SliderRow label="Rotation" value={Math.round(single.rotation ?? 0)} min={-180} max={180} onChange={(v) => patch({ rotation: v }, "rotation")} display={`${Math.round(single.rotation ?? 0)}°`} />}
                           </div>
-                          <div className="grid grid-cols-4 gap-1.5">
+                          {(single.type === "line" || single.type === "arrow") && (
+                            <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/20 p-3">
+                              <span className={miniLabel}>Line and arrow</span>
+                              <label className="block">
+                                <span className={miniLabel}>Route</span>
+                                <StudioSelect
+                                  value={single.bends?.length ? "custom" : single.route ?? "straight"}
+                                  onChange={(v) => { if (v !== "custom") patch({ route: v as ConnectorRoute, bends: [] }, "route", "Change line route"); }}
+                                  options={[
+                                    { value: "straight", label: "Straight" },
+                                    { value: "horizontal", label: "Elbow, horizontal first" },
+                                    { value: "vertical", label: "Elbow, vertical first" },
+                                    ...(single.bends?.length ? [{ value: "custom", label: "Custom points" }] : []),
+                                  ]}
+                                  title="Line route"
+                                  className="w-full"
+                                />
+                              </label>
+                              {(["start", "end"] as const).map((end) => (
+                                <label key={end} className="block">
+                                  <span className={miniLabel}>{end === "start" ? "Start arrowhead" : "End arrowhead"}</span>
+                                  <StudioSelect
+                                    value={connectorHead(single, end === "start")}
+                                    onChange={(v) => patch(end === "start" ? { startHead: v as Arrowhead } : { endHead: v as Arrowhead }, end + "Head", "Change arrowhead")}
+                                    options={[
+                                      { value: "none", label: "None" }, { value: "arrow", label: "Open arrow" },
+                                      { value: "triangle", label: "Triangle" }, { value: "dot", label: "Dot" }, { value: "bar", label: "Bar" },
+                                    ]}
+                                    title={end + " arrowhead"}
+                                    className="w-full"
+                                  />
+                                </label>
+                              ))}
+                              {single.text && <label className="flex items-center gap-2 text-[11px] text-white/60">
+                                Label background
+                                <input type="color" value={isHexColor(single.labelBackground || "") ? single.labelBackground : "#ffffff"} onChange={(e) => patch({ labelBackground: e.target.value }, "labelBackground")} className="h-7 w-9 cursor-pointer rounded-lg border border-white/15 bg-transparent" />
+                              </label>}
+                              <div className="flex flex-wrap gap-1.5">
+                                <button type="button" className={chipBtn} onClick={() => reverseConnector(single)}>Reverse direction</button>
+                                <button type="button" className={chipBtn} onClick={() => continueConnector(single)}>Continue from end</button>
+                                <button type="button" className={chipBtn} onClick={() => { openTextEdit(single, false, JSON.stringify(doc.objects)); if (window.innerWidth <= 860) setShowRight(false); bump(); scheduleRender(); }}>Edit label</button>
+                              </div>
+                              <p className="text-[10px] leading-relaxed text-white/45">Drag a point to edit the line. Drag a small midpoint to add a bend. Alt click a bend to remove it. Hold Shift to snap angles.</p>
+                            </div>
+                          )}
+                          {single.type !== "line" && single.type !== "arrow" && <div className="grid grid-cols-4 gap-1.5">
                             {(["x", "y", "w", "h"] as const).map((k) => (
                               <label key={k} className="block">
                                 <span className={miniLabel}>{k.toUpperCase()}</span>
@@ -5063,7 +5516,7 @@ export function DrawingStudio() {
                                 />
                               </label>
                             ))}
-                          </div>
+                          </div>}
                         </>
                       )}
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -5088,9 +5541,28 @@ export function DrawingStudio() {
                             <SliderRow label="Corner radius" value={Math.round(single.radius ?? 0)} min={0} max={120} onChange={(v) => patch({ radius: v }, "radius", "Corner radius")} />
                           )}
                           <SliderRow label="Stroke width" value={Math.round(single.strokeWidth ?? 2)} min={0} max={40} onChange={(v) => patch({ strokeWidth: v }, "strokeWidth")} display={`${Math.round(single.strokeWidth ?? 2)}px`} />
-                          <button type="button" onClick={() => patch({ dashed: !single.dashed }, "dashed")} className={chipBtn + (single.dashed ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")}>
-                            Dashed line
-                          </button>
+                          <label className="block">
+                            <span className={miniLabel}>Stroke style</span>
+                            <StudioSelect
+                              value={single.lineStyle ?? (single.dashed ? "dashed" : "solid")}
+                              onChange={(v) => patch({ lineStyle: v as VecObject["lineStyle"] }, "lineStyle", "Change stroke style")}
+                              options={[{ value: "solid", label: "Solid" }, { value: "dashed", label: "Dashed" }, { value: "dotted", label: "Dotted" }]}
+                              title="Stroke style"
+                              className="w-full"
+                            />
+                          </label>
+                          {single.type !== "line" && single.type !== "arrow" && (
+                            <label className="block">
+                              <span className={miniLabel}>Fill style</span>
+                              <StudioSelect
+                                value={single.fillStyle ?? "solid"}
+                                onChange={(v) => patch({ fillStyle: v as VecObject["fillStyle"] }, "fillStyle", "Change fill style")}
+                                options={[{ value: "solid", label: "Solid" }, { value: "hachure", label: "Hachure" }, { value: "crosshatch", label: "Cross hatch" }]}
+                                title="Fill style"
+                                className="w-full"
+                              />
+                            </label>
+                          )}
                         </>
                       )}
                       {(single?.type === "text" || single?.type === "sticky" || single?.type === "bubble" || single?.type === "thought" || single?.type === "caption" || (single?.text && single.text.length > 0)) && single && (
@@ -5112,6 +5584,11 @@ export function DrawingStudio() {
                             </label>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
+                        {selObjs.length > 1 && <button type="button" className={chipBtn} onClick={() => groupSelection()}>Group</button>}
+                        {selObjs.some((o) => o.groupId) && <button type="button" className={chipBtn} onClick={() => groupSelection(true)}>Ungroup</button>}
+                        <button type="button" className={chipBtn} title="Copy style (Ctrl/⌘ Alt C)" onClick={copyObjectStyle}>Copy style</button>
+                        <button type="button" className={chipBtn} title="Paste style (Ctrl/⌘ Alt V)" disabled={!hasCopiedStyle} onClick={pasteObjectStyle}>Paste style</button>
+                        <button type="button" className={chipBtn} onClick={lockSelection}><Lock className="h-3 w-3" /> Lock</button>
                             <button type="button" title="Bold" onClick={() => patch({ bold: !single.bold }, "bold")} className={chipBtn + (single.bold ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")}>
                               <Bold className="h-3.5 w-3.5" /> Bold
                             </button>

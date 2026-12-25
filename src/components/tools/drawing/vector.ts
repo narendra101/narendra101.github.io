@@ -1,5 +1,7 @@
-import type { BezierNode, Box, VecObject } from "./types";
+import type { Arrowhead, BezierNode, Box, VecObject } from "./types";
 import { clamp } from "./util";
+import { connectorLabelBox, connectorPoints, distanceToConnector } from "./connectors";
+import type { Point } from "./connectors";
 
 export function centerOf(obj: { x: number; y: number; w: number; h: number }): { x: number; y: number } {
   return { x: obj.x + obj.w / 2, y: obj.y + obj.h / 2 };
@@ -16,12 +18,12 @@ export function resolveEndpoints(obj: VecObject, all: VecObject[]): { x1: number
       const endCenter = endObj ? centerOf(endObj) : freeEnd;
       const p1 = startObj
         ? obj.startNorm
-          ? { x: startObj.x + obj.startNorm.x * startObj.w, y: startObj.y + obj.startNorm.y * startObj.h }
+          ? anchorPoint(startObj, obj.startNorm)
           : edgePoint(startObj, endCenter)
         : startCenter;
       const p2 = endObj
         ? obj.endNorm
-          ? { x: endObj.x + obj.endNorm.x * endObj.w, y: endObj.y + obj.endNorm.y * endObj.h }
+          ? anchorPoint(endObj, obj.endNorm)
           : edgePoint(endObj, startCenter)
         : endCenter;
       return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
@@ -32,24 +34,47 @@ export function resolveEndpoints(obj: VecObject, all: VecObject[]): { x1: number
 }
 
 export function edgePoint(obj: VecObject, toward: { x: number; y: number }): { x: number; y: number } {
+  return anchorFromPoint(obj, toward).point;
+}
+
+export function anchorPoint(obj: VecObject, norm: Point): Point {
+  const p = { x: obj.x + norm.x * obj.w, y: obj.y + norm.y * obj.h };
+  return obj.rotation ? rotatePoint(p, centerOf(obj), obj.rotation * Math.PI / 180) : p;
+}
+
+export function anchorFromPoint(obj: VecObject, toward: Point): { norm: Point; point: Point } {
   const c = centerOf(obj);
-  const dx = toward.x - c.x;
-  const dy = toward.y - c.y;
-  if (Math.abs(dx) < 0.0001 && Math.abs(dy) < 0.0001) return c;
+  const local = obj.rotation ? rotatePoint(toward, c, -obj.rotation * Math.PI / 180) : toward;
+  const dx = local.x - c.x;
+  const dy = local.y - c.y;
   const hw = Math.max(1, obj.w / 2);
   const hh = Math.max(1, obj.h / 2);
-  const tx = Math.abs(dx) > 0.0001 ? hw / Math.abs(dx) : Number.POSITIVE_INFINITY;
-  const ty = Math.abs(dy) > 0.0001 ? hh / Math.abs(dy) : Number.POSITIVE_INFINITY;
-  const t = Math.min(tx, ty);
-  return { x: c.x + dx * t, y: c.y + dy * t };
+  if (Math.abs(dx) + Math.abs(dy) < 0.0001) {
+    const norm = { x: 1, y: 0.5 };
+    return { norm, point: anchorPoint(obj, norm) };
+  }
+  const t = obj.type === "ellipse"
+    ? 1 / Math.hypot(dx / hw, dy / hh)
+    : obj.type === "diamond"
+      ? 1 / (Math.abs(dx / hw) + Math.abs(dy / hh))
+      : Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
+  const norm = { x: (c.x + dx * t - obj.x) / (hw * 2), y: (c.y + dy * t - obj.y) / (hh * 2) };
+  return { norm, point: anchorPoint(obj, norm) };
 }
 
 export function boundsOf(obj: VecObject, all: VecObject[]): Box {
   if (obj.type === "line" || obj.type === "arrow") {
-    const e = resolveEndpoints(obj, all);
-    return { x: Math.min(e.x1, e.x2), y: Math.min(e.y1, e.y2), w: Math.abs(e.x2 - e.x1), h: Math.abs(e.y2 - e.y1) };
+    const pts = resolveConnector(obj, all);
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
   }
   return { x: obj.x, y: obj.y, w: obj.w, h: obj.h };
+}
+
+export function resolveConnector(obj: VecObject, all: VecObject[]): Point[] {
+  const e = resolveEndpoints(obj, all);
+  return connectorPoints({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }, obj.route, obj.bends);
 }
 
 export function selectionBounds(objs: VecObject[], all: VecObject[]): Box | null {
@@ -89,8 +114,7 @@ function distToSegment(px: number, py: number, x1: number, y1: number, x2: numbe
 export function hitObject(obj: VecObject, all: VecObject[], pt: { x: number; y: number }, tolerance = 4): boolean {
   if (obj.visible === false) return false;
   if (obj.type === "line" || obj.type === "arrow") {
-    const e = resolveEndpoints(obj, all);
-    return distToSegment(pt.x, pt.y, e.x1, e.y1, e.x2, e.y2) <= Math.max(8, obj.strokeWidth + tolerance);
+    return distanceToConnector(pt, resolveConnector(obj, all)) <= Math.max(8, obj.strokeWidth + tolerance);
   }
   const b = boundsOf(obj, all);
   if (obj.type === "ellipse" || obj.type === "bubble" || obj.type === "thought") {
@@ -264,15 +288,66 @@ function starPoints(obj: VecObject): { x: number; y: number }[] {
   return pts;
 }
 
-function arrowHead(ctx: CanvasRenderingContext2D, tipX: number, tipY: number, fromX: number, fromY: number, size: number) {
+function headGeometry(tipX: number, tipY: number, fromX: number, fromY: number, size: number, style: Arrowhead) {
   const angle = Math.atan2(tipY - fromY, tipX - fromX);
-  const spread = 0.42;
+  const spread = 0.48;
+  const tip = { x: tipX, y: tipY };
+  const left = { x: tipX - Math.cos(angle - spread) * size, y: tipY - Math.sin(angle - spread) * size };
+  const right = { x: tipX - Math.cos(angle + spread) * size, y: tipY - Math.sin(angle + spread) * size };
+  return { tip, left, right, angle, style };
+}
+
+function arrowHead(ctx: CanvasRenderingContext2D, tipX: number, tipY: number, fromX: number, fromY: number, size: number, style: Arrowhead) {
+  if (style === "none") return;
+  const { left, right, angle } = headGeometry(tipX, tipY, fromX, fromY, size, style);
   ctx.beginPath();
-  ctx.moveTo(tipX, tipY);
-  ctx.lineTo(tipX - Math.cos(angle - spread) * size, tipY - Math.sin(angle - spread) * size);
-  ctx.lineTo(tipX - Math.cos(angle + spread) * size, tipY - Math.sin(angle + spread) * size);
-  ctx.closePath();
-  ctx.fill();
+  if (style === "dot") {
+    ctx.arc(tipX, tipY, size * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (style === "bar") {
+    const dx = Math.sin(angle) * size * 0.45, dy = Math.cos(angle) * size * 0.45;
+    ctx.moveTo(tipX - dx, tipY + dy);
+    ctx.lineTo(tipX + dx, tipY - dy);
+    ctx.stroke();
+  } else {
+    ctx.moveTo(left.x, left.y);
+    ctx.lineTo(tipX, tipY);
+    ctx.lineTo(right.x, right.y);
+    if (style === "triangle") { ctx.closePath(); ctx.fill(); }
+    else ctx.stroke();
+  }
+}
+
+export function connectorHead(obj: VecObject, start: boolean): Arrowhead {
+  return start ? obj.startHead ?? (obj.arrowStart ? "triangle" : "none")
+    : obj.endHead ?? (obj.type === "arrow" && obj.arrowEnd !== false ? "triangle" : "none");
+}
+
+const hatchCache = new Map<string, CanvasPattern>();
+function hatchPattern(ctx: CanvasRenderingContext2D, color: string, cross: boolean): CanvasPattern | null {
+  const key = color + (cross ? ":cross" : ":single");
+  const cached = hatchCache.get(key);
+  if (cached) return cached;
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 10;
+  const pen = tile.getContext("2d");
+  if (!pen) return null;
+  pen.strokeStyle = color;
+  pen.lineWidth = 1.4;
+  pen.beginPath();
+  pen.moveTo(-1, 1); pen.lineTo(9, 11);
+  pen.moveTo(9, -1); pen.lineTo(11, 1);
+  if (cross) {
+    pen.moveTo(-1, 9); pen.lineTo(9, -1);
+    pen.moveTo(9, 11); pen.lineTo(11, 9);
+  }
+  pen.stroke();
+  const pattern = ctx.createPattern(tile, "repeat");
+  if (pattern) {
+    if (hatchCache.size >= 64) hatchCache.clear();
+    hatchCache.set(key, pattern);
+  }
+  return pattern;
 }
 
 export function drawObject(ctx: CanvasRenderingContext2D, obj: VecObject, all: VecObject[]) {
@@ -281,7 +356,7 @@ export function drawObject(ctx: CanvasRenderingContext2D, obj: VecObject, all: V
   const strokable = Boolean(obj.stroke) && obj.stroke !== "none" && obj.strokeWidth > 0;
   ctx.save();
   ctx.globalAlpha *= clamp(obj.opacity, 0, 1);
-  if (obj.rotation) {
+  if (obj.rotation && obj.type !== "line" && obj.type !== "arrow") {
     const cx = obj.x + obj.w / 2;
     const cy = obj.y + obj.h / 2;
     ctx.translate(cx, cy);
@@ -293,11 +368,14 @@ export function drawObject(ctx: CanvasRenderingContext2D, obj: VecObject, all: V
   const setStroke = () => {
     ctx.strokeStyle = obj.stroke;
     ctx.lineWidth = obj.strokeWidth;
-    if (obj.dashed) ctx.setLineDash([Math.max(4, obj.strokeWidth * 3), Math.max(3, obj.strokeWidth * 2)]);
+    if (obj.lineStyle === "dotted") ctx.setLineDash([0.1, Math.max(3, obj.strokeWidth * 2.5)]);
+    else if (obj.lineStyle === "dashed" || (obj.lineStyle !== "solid" && obj.dashed)) ctx.setLineDash([Math.max(4, obj.strokeWidth * 3), Math.max(3, obj.strokeWidth * 2)]);
   };
   const paintShape = () => {
     if (fillable) {
-      ctx.fillStyle = obj.fill;
+      const hatch = obj.fillStyle === "hachure" || obj.fillStyle === "crosshatch"
+        ? hatchPattern(ctx, obj.fill, obj.fillStyle === "crosshatch") : null;
+      ctx.fillStyle = hatch ?? obj.fill;
       ctx.fill();
     }
     if (strokable) {
@@ -498,20 +576,31 @@ export function drawObject(ctx: CanvasRenderingContext2D, obj: VecObject, all: V
     }
     case "line":
     case "arrow": {
-      const e = resolveEndpoints(obj, all);
+      const pts = resolveConnector(obj, all);
       if (strokable) {
         setStroke();
         ctx.beginPath();
-        ctx.moveTo(e.x1, e.y1);
-        ctx.lineTo(e.x2, e.y2);
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = obj.stroke;
         const head = Math.max(9, obj.strokeWidth * 3.4);
-        if (obj.type === "arrow" && obj.arrowStart) arrowHead(ctx, e.x1, e.y1, e.x2, e.y2, head);
-        if (obj.type === "arrow" && obj.arrowEnd !== false) {
-          arrowHead(ctx, e.x2, e.y2, e.x1, e.y1, head);
+        if (pts.length > 1) {
+          const a = pts[0], b = pts[1], z = pts[pts.length - 1], y = pts[pts.length - 2];
+          arrowHead(ctx, a.x, a.y, b.x, b.y, head, connectorHead(obj, true));
+          arrowHead(ctx, z.x, z.y, y.x, y.y, head, connectorHead(obj, false));
         }
+      }
+      if (obj.text) {
+        const box = connectorLabelBox(obj, pts);
+        ctx.fillStyle = obj.labelBackground || "#ffffff";
+        roundRectPath(ctx, box.x, box.y, box.w, box.h, 5);
+        ctx.fill();
+        drawTextBlock(ctx, obj.text, box, {
+          color: obj.textColor || obj.stroke, fontSize: obj.fontSize ?? 18, fontFamily: obj.fontFamily,
+          bold: obj.bold, italic: obj.italic, align: "center", vertical: "center", padding: 6,
+        });
       }
       break;
     }
@@ -597,7 +686,8 @@ function ptsStr(points: { x: number; y: number }[]): string {
 }
 
 function strokeAttrs(obj: VecObject): string {
-  const dash = obj.dashed ? ` stroke-dasharray="${Math.max(4, obj.strokeWidth * 3)} ${Math.max(3, obj.strokeWidth * 2)}"` : "";
+  const dash = obj.lineStyle === "dotted" ? ` stroke-dasharray="0.1 ${Math.max(3, obj.strokeWidth * 2.5)}"`
+    : obj.lineStyle === "dashed" || (obj.lineStyle !== "solid" && obj.dashed) ? ` stroke-dasharray="${Math.max(4, obj.strokeWidth * 3)} ${Math.max(3, obj.strokeWidth * 2)}"` : "";
   return `stroke="${escapeXml(obj.stroke)}" stroke-width="${obj.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"${dash}`;
 }
 
@@ -634,11 +724,17 @@ export function objectsToSvg(objects: VecObject[], width: number, height: number
     return rows;
   };
 
-  for (const obj of objects) {
+  for (const [index, obj] of objects.entries()) {
     if (obj.visible === false) continue;
     const fillable = Boolean(obj.fill) && obj.fill !== "none" && obj.fill !== "transparent";
     const strokable = Boolean(obj.stroke) && obj.stroke !== "none" && obj.strokeWidth > 0;
-    const fillAttr = fillable ? ` fill="${escapeXml(obj.fill)}"` : ` fill="none"`;
+    const hatch = fillable && (obj.fillStyle === "hachure" || obj.fillStyle === "crosshatch");
+    const patternId = `hatch-${index}`;
+    if (hatch) {
+      const cross = obj.fillStyle === "crosshatch" ? '<path d="M -1 9 L 9 -1 M 9 11 L 11 9"/>' : "";
+      parts.push(`<defs><pattern id="${patternId}" width="10" height="10" patternUnits="userSpaceOnUse"><g fill="none" stroke="${escapeXml(obj.fill)}" stroke-width="1.4"><path d="M -1 1 L 9 11 M 9 -1 L 11 1"/>${cross}</g></pattern></defs>`);
+    }
+    const fillAttr = fillable ? ` fill="${hatch ? `url(#${patternId})` : escapeXml(obj.fill)}"` : ` fill="none"`;
     const strokeAttr = strokable ? " " + strokeAttrs(obj) : "";
     const cx = obj.x + obj.w / 2;
     const cy = obj.y + obj.h / 2;
@@ -736,20 +832,33 @@ export function objectsToSvg(objects: VecObject[], width: number, height: number
       }
       case "line":
       case "arrow": {
-        const e = resolveEndpoints(obj, objects);
+        const pts = resolveConnector(obj, objects);
         if (strokable) {
-          const dash = obj.dashed ? ` stroke-dasharray="${Math.max(4, obj.strokeWidth * 3)} ${Math.max(3, obj.strokeWidth * 2)}"` : "";
-          body += `<line x1="${e.x1}" y1="${e.y1}" x2="${e.x2}" y2="${e.y2}" stroke="${escapeXml(obj.stroke)}" stroke-width="${obj.strokeWidth}" stroke-linecap="round"${dash}/>`;
+          body += `<polyline points="${ptsStr(pts)}" fill="none" ${strokeAttrs(obj)}/>`;
           const head = Math.max(9, obj.strokeWidth * 3.4);
-          const headSvg = (tipX: number, tipY: number, fromX: number, fromY: number) => {
-            const angle = Math.atan2(tipY - fromY, tipX - fromX);
-            const spread = 0.42;
-            const p1 = { x: tipX - Math.cos(angle - spread) * head, y: tipY - Math.sin(angle - spread) * head };
-            const p2 = { x: tipX - Math.cos(angle + spread) * head, y: tipY - Math.sin(angle + spread) * head };
-            return `<polygon points="${ptsStr([{ x: tipX, y: tipY }, p1, p2])}" fill="${escapeXml(obj.stroke)}"/>`;
+          const headSvg = (tip: Point, from: Point, style: Arrowhead) => {
+            if (style === "none") return "";
+            const { left, right, angle } = headGeometry(tip.x, tip.y, from.x, from.y, head, style);
+            const color = escapeXml(obj.stroke);
+            if (style === "dot") return `<circle cx="${tip.x}" cy="${tip.y}" r="${head * 0.3}" fill="${color}"/>`;
+            if (style === "bar") {
+              const dx = Math.sin(angle) * head * 0.45, dy = Math.cos(angle) * head * 0.45;
+              return `<polyline points="${ptsStr([{ x: tip.x - dx, y: tip.y + dy }, { x: tip.x + dx, y: tip.y - dy }])}" fill="none" stroke="${color}" stroke-width="${obj.strokeWidth}" stroke-linecap="round"/>`;
+            }
+            return `<${style === "triangle" ? "polygon" : "polyline"} points="${ptsStr([left, tip, right])}" fill="${style === "triangle" ? color : "none"}" stroke="${color}" stroke-width="${obj.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"/>`;
           };
-          if (obj.type === "arrow" && obj.arrowStart) body += headSvg(e.x1, e.y1, e.x2, e.y2);
-          if (obj.type === "arrow" && obj.arrowEnd !== false) body += headSvg(e.x2, e.y2, e.x1, e.y1);
+          if (pts.length > 1) {
+            body += headSvg(pts[0], pts[1], connectorHead(obj, true));
+            body += headSvg(pts[pts.length - 1], pts[pts.length - 2], connectorHead(obj, false));
+          }
+        }
+        if (obj.text) {
+          const box = connectorLabelBox(obj, pts);
+          body += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" rx="5" fill="${escapeXml(obj.labelBackground || "#ffffff")}"/>`;
+          body += textSvg(obj.text, box, {
+            color: obj.textColor || obj.stroke, fontSize: obj.fontSize ?? 18, fontFamily: obj.fontFamily,
+            bold: obj.bold, italic: obj.italic, align: "center", vertical: "center", padding: 6,
+          });
         }
         break;
       }

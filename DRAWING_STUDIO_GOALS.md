@@ -97,6 +97,11 @@ Legend: `[x]` done and checked · `[~]` built, not yet verified in a live browse
 - [x] Templates: Flowchart, Kanban, Mind map
 - [x] Presentation / focus mode
 - [x] Export PNG / SVG
+- [x] Draw lines and arrows with multiple points, angle snapping, and shape binding
+- [x] Continue from an endpoint, reverse direction, and edit points or segments
+- [x] Straight and elbow routes, independent arrowheads, and editable line labels
+- [x] Group and ungroup objects, lock objects, and copy or paste styles
+- [x] Alignment guides, optional tool locking, and solid, hatched, or crosshatched fills
 
 ## 6. Pixel and animation workspace
 
@@ -193,6 +198,10 @@ Bugs found by these tests and fixed:
 Items marked `[~]` are written and reviewed but not exercised in that run: touch and pen input, pinch zoom, drag-and-drop and clipboard image paste.
 
 ### Current review
+
+- Board line editing now includes point handles, endpoint binding, continuation, and direction controls.
+- Browser interaction checks covered drawing two shapes, creating a bound multi-point arrow, moving a point, reversing direction, and continuing the arrow.
+- Grouping, alignment guides, fill styles, and label controls are available in the inspector. Their full combination across devices remains unverified.
 
 - Added compact workspace navigation and dismissible inspector controls for small screens.
 - Added touch gesture cancellation, including rollback of unfinished raster edits.

@@ -109,10 +109,16 @@ export type ObjectType =
   | "thought"
   | "caption";
 
+export type Arrowhead = "none" | "arrow" | "triangle" | "dot" | "bar";
+export type ConnectorRoute = "straight" | "horizontal" | "vertical";
+/** Coordinates in the connector's endpoint basis, so bends follow bound shapes. */
+export interface ConnectorBend { along: number; side: number }
+
 export interface VecObject {
   id: string;
   type: ObjectType;
   name?: string;
+  groupId?: string;
   x: number;
   y: number;
   w: number;
@@ -140,6 +146,13 @@ export interface VecObject {
   endNorm?: { x: number; y: number };
   arrowStart?: boolean;
   arrowEnd?: boolean;
+  startHead?: Arrowhead;
+  endHead?: Arrowhead;
+  route?: ConnectorRoute;
+  bends?: ConnectorBend[];
+  lineStyle?: "solid" | "dashed" | "dotted";
+  fillStyle?: "solid" | "hachure" | "crosshatch";
+  labelBackground?: string;
   dashed?: boolean;
   visible?: boolean;
   locked?: boolean;
