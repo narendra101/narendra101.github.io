@@ -7,6 +7,7 @@ import { FlightHero } from "./components/FlightHero";
 import { Experience } from "./components/Experience";
 import { Skills } from "./components/Skills";
 import { Projects } from "./components/Projects";
+import { Tools } from "./components/tools/Tools";
 import { Contact } from "./components/Contact";
 import { PortfolioGuide } from "./components/PortfolioGuide";
 import { CursorCompanion } from "./components/CursorCompanion";
@@ -58,6 +59,7 @@ export function NewPortfolioApp() {
         <div className="flight-content-section"><Projects themeColor={themeColor} /></div>
         <div className="flight-content-section"><Skills themeColor={themeColor} /></div>
         <div className="flight-content-section"><Contact /></div>
+        <div className="flight-content-section"><Tools themeColor={themeColor} /></div>
       </main>
       <footer className="relative z-10 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 px-6 py-7 text-[10px] font-mono uppercase tracking-[.13em] text-white/30 md:px-12">
         <span>© {new Date().getFullYear()} Narendra Anyam · Built in a flow state.</span>
