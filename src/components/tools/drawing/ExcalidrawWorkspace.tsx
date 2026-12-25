@@ -70,6 +70,8 @@ export default function ExcalidrawWorkspace({ onClose }: { onClose: () => void }
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
   const revision = useRef(0);
+  const sceneFingerprint = useRef("");
+  const captureApi = useCallback((instance: ExcalidrawImperativeAPI) => { api.current = instance; }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -115,6 +117,15 @@ export default function ExcalidrawWorkspace({ onClose }: { onClose: () => void }
 
   const onChange = useCallback((elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => {
     latest.current = { elements, appState, files };
+    // The editor also emits changes for transient UI state. Saving those can
+    // trigger another render and another change notification.
+    const fingerprint = JSON.stringify([
+      elements.map((element) => [element.id, element.version, element.versionNonce, element.isDeleted]),
+      Object.keys(files).sort(), appState.viewBackgroundColor, appState.gridSize,
+      appState.theme, appState.exportBackground, appState.exportScale, appState.name,
+    ]);
+    if (fingerprint === sceneFingerprint.current) return;
+    sceneFingerprint.current = fingerprint;
     const nextFrames = elements.filter((element) => element.type === "frame" && !element.isDeleted);
     setFrames((previous) => previous.length === nextFrames.length && previous.every((frame, index) => frame.id === nextFrames[index].id && frame.version === nextFrames[index].version) ? previous : nextFrames);
     if (!canSave.current) return;
@@ -216,7 +227,7 @@ export default function ExcalidrawWorkspace({ onClose }: { onClose: () => void }
       <a className="mt-2 inline-block text-[#5145a6] underline" href="https://docs.excalidraw.com/" target="_blank" rel="noreferrer">Official documentation</a>
     </aside>}
     <div className="relative min-h-0 flex-1">
-      {ready ? <Excalidraw initialData={initialData} onChange={onChange} onLibraryChange={onLibraryChange} excalidrawAPI={(instance) => { api.current = instance; }} langCode={language} viewModeEnabled={sharedView || presenting ? true : undefined} handleKeyboardGlobally={true} /> : <div className="grid h-full place-items-center">Restoring workspace…</div>}
+      {ready ? <Excalidraw initialData={initialData} onChange={onChange} onLibraryChange={onLibraryChange} excalidrawAPI={captureApi} langCode={language} viewModeEnabled={sharedView || presenting ? true : undefined} handleKeyboardGlobally={true} /> : <div className="grid h-full place-items-center">Restoring workspace…</div>}
     </div>
   </div>;
 }
