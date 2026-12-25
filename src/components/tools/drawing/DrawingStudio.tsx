@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -37,6 +37,7 @@ import { comicPanels, makeSampleArtwork, whiteboardTemplate } from "./templates"
 import "./drawingStudio.css";
 
 const ACCENT = "#ff8a4c";
+const ExcalidrawWorkspace = lazy(() => import("./ExcalidrawWorkspace"));
 const GRID = 24;
 const BOARD_BG = "#10141c";
 const BOARD_INK = "#e5e7eb";
@@ -251,6 +252,39 @@ const HANDLES: { id: string; fx: number; fy: number }[] = [
 ];
 
 export function DrawingStudio() {
+  const [nativeBoard, setNativeBoard] = useState(() => typeof window !== "undefined" && window.location.hash.startsWith("#drawing="));
+  useEffect(() => {
+    if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+    const manifest = document.createElement("link");
+    manifest.rel = "manifest";
+    manifest.href = "/drawing-studio.webmanifest";
+    document.head.appendChild(manifest);
+    let cancelled = false;
+    void navigator.serviceWorker.register("/drawing-studio-sw.js", { scope: "/tools/drawing-studio/" })
+      .then(() => navigator.serviceWorker.ready)
+      .then((registration) => {
+        if (cancelled) return;
+        const urls = performance.getEntriesByType("resource").map((entry) => entry.name);
+        registration.active?.postMessage({ type: "CACHE_DRAWING_ASSETS", urls });
+      }).catch(() => { /* The editor remains available without offline installation. */ });
+    return () => { cancelled = true; manifest.remove(); };
+  }, []);
+  return <>
+    <div hidden={nativeBoard}>
+      <StudioCore active={!nativeBoard} openExcalidraw={() => setNativeBoard(true)} />
+    </div>
+    {nativeBoard && <Suspense fallback={<div className="fixed inset-0 z-[100] grid place-items-center bg-[#10141c] text-white">Loading Excalidraw…</div>}>
+      <ExcalidrawWorkspace onClose={() => {
+        if (window.location.hash.startsWith("#drawing=")) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        setNativeBoard(false);
+      }} />
+    </Suspense>}
+  </>;
+}
+
+function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidraw: () => void }) {
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const rootRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -4654,7 +4688,7 @@ export function DrawingStudio() {
   }, []);
 
   useEffect(() => {
-    const down = (e: KeyboardEvent) => keyHandlerRef.current(e);
+    const down = (e: KeyboardEvent) => { if (activeRef.current) keyHandlerRef.current(e); };
     const up = (e: KeyboardEvent) => {
       if (e.key === " ") {
         spaceRef.current = false;
@@ -4677,6 +4711,7 @@ export function DrawingStudio() {
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      if (!activeRef.current) return;
       const target = e.target as HTMLElement | null;
       if (isTypingTarget(target) || textEditRef.current || latestRef.current.modal || latestRef.current.exportProgress !== null || latestRef.current.restoring) return;
       const items = e.clipboardData?.items;
@@ -4937,6 +4972,9 @@ export function DrawingStudio() {
         </div>
         <div className="mx-1 hidden h-6 w-px bg-white/[0.08] sm:block" />
         <nav className="ds-workspaces flex min-w-0 items-center gap-0.5 overflow-x-auto" aria-label="Workspaces">
+          <button type="button" onClick={openExcalidraw} title="Open the full Excalidraw editor" aria-label="Excalidraw workspace" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#a78bfa]/45 bg-[#a78bfa]/10 px-2.5 text-[11px] font-semibold text-[#d5c7ff] hover:bg-[#a78bfa]/20">
+            <Shapes className="h-3.5 w-3.5" /><span>Excalidraw</span>
+          </button>
           {MODES.map((m) => (
             <button
               key={m.id}
