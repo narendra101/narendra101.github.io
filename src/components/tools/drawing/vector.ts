@@ -1,7 +1,8 @@
 import type { Arrowhead, BezierNode, Box, VecObject } from "./types";
 import { clamp } from "./util";
-import { connectorLabelBox, connectorPoints, distanceToConnector } from "./connectors";
+import { connectorLabelBox, connectorPoints, distanceToConnector, smoothConnector } from "./connectors";
 import type { Point } from "./connectors";
+import { boardImage } from "./boardImages";
 
 export function centerOf(obj: { x: number; y: number; w: number; h: number }): { x: number; y: number } {
   return { x: obj.x + obj.w / 2, y: obj.y + obj.h / 2 };
@@ -77,6 +78,11 @@ export function resolveConnector(obj: VecObject, all: VecObject[]): Point[] {
   return connectorPoints({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }, obj.route, obj.bends);
 }
 
+function visibleConnector(obj: VecObject, all: VecObject[]): Point[] {
+  const points = resolveConnector(obj, all);
+  return obj.route === "curved" ? smoothConnector(points) : points;
+}
+
 export function selectionBounds(objs: VecObject[], all: VecObject[]): Box | null {
   if (objs.length === 0) return null;
   let minX = Number.POSITIVE_INFINITY;
@@ -114,7 +120,7 @@ function distToSegment(px: number, py: number, x1: number, y1: number, x2: numbe
 export function hitObject(obj: VecObject, all: VecObject[], pt: { x: number; y: number }, tolerance = 4): boolean {
   if (obj.visible === false) return false;
   if (obj.type === "line" || obj.type === "arrow") {
-    return distanceToConnector(pt, resolveConnector(obj, all)) <= Math.max(8, obj.strokeWidth + tolerance);
+    return distanceToConnector(pt, visibleConnector(obj, all)) <= Math.max(8, obj.strokeWidth + tolerance);
   }
   const b = boundsOf(obj, all);
   if (obj.type === "ellipse" || obj.type === "bubble" || obj.type === "thought") {
@@ -399,6 +405,14 @@ export function drawObject(ctx: CanvasRenderingContext2D, obj: VecObject, all: V
   };
 
   switch (obj.type) {
+    case "image": {
+      const image = boardImage(obj.imageData);
+      if (image) {
+        const crop = obj.imageCrop ?? { x: 0, y: 0, w: 1, h: 1 };
+        ctx.drawImage(image, crop.x * image.naturalWidth, crop.y * image.naturalHeight, crop.w * image.naturalWidth, crop.h * image.naturalHeight, obj.x, obj.y, obj.w, obj.h);
+      }
+      break;
+    }
     case "rect":
     case "roundRect": {
       roundRectPath(ctx, obj.x, obj.y, obj.w, obj.h, obj.radius || (obj.type === "roundRect" ? 10 : 0));
@@ -576,7 +590,7 @@ export function drawObject(ctx: CanvasRenderingContext2D, obj: VecObject, all: V
     }
     case "line":
     case "arrow": {
-      const pts = resolveConnector(obj, all);
+      const pts = visibleConnector(obj, all);
       if (strokable) {
         setStroke();
         ctx.beginPath();
@@ -626,6 +640,10 @@ export function drawObject(ctx: CanvasRenderingContext2D, obj: VecObject, all: V
       break;
   }
   ctx.restore();
+  if ((obj.roughness ?? 0) > 0 && strokable && ["rect", "roundRect", "ellipse", "diamond", "triangle", "star"].includes(obj.type)) {
+    const amount = Math.min(3, obj.roughness!);
+    drawObject(ctx, { ...obj, x: obj.x + amount * 0.75, y: obj.y - amount * 0.55, fill: "none", text: undefined, roughness: 0, opacity: obj.opacity * 0.45 }, all);
+  }
 }
 
 /** Convert a freehand or click path from absolute points into an object path. */
@@ -752,6 +770,12 @@ export function objectsToSvg(objects: VecObject[], width: number, height: number
       });
     let body = "";
     switch (obj.type) {
+      case "image":
+        if (obj.imageData && /^data:image\/(png|jpeg|webp);base64,/.test(obj.imageData)) {
+          const crop = obj.imageCrop ?? { x: 0, y: 0, w: 1, h: 1 };
+          body += `<svg x="${obj.x}" y="${obj.y}" width="${obj.w}" height="${obj.h}" viewBox="${crop.x} ${crop.y} ${crop.w} ${crop.h}" preserveAspectRatio="none" overflow="hidden"><image href="${escapeXml(obj.imageData)}" width="1" height="1" preserveAspectRatio="none"/></svg>`;
+        }
+        break;
       case "rect":
       case "roundRect": {
         const rx = obj.radius ?? (obj.type === "roundRect" ? 10 : 0);
@@ -832,7 +856,7 @@ export function objectsToSvg(objects: VecObject[], width: number, height: number
       }
       case "line":
       case "arrow": {
-        const pts = resolveConnector(obj, objects);
+        const pts = visibleConnector(obj, objects);
         if (strokable) {
           body += `<polyline points="${ptsStr(pts)}" fill="none" ${strokeAttrs(obj)}/>`;
           const head = Math.max(9, obj.strokeWidth * 3.4);
@@ -904,7 +928,14 @@ export function objectsToSvg(objects: VecObject[], width: number, height: number
       default:
         break;
     }
-    if (body) parts.push(`<g opacity="${clamp(obj.opacity, 0, 1)}"${transform}>${body}</g>`);
+    if (body) {
+      const rough = Math.min(3, Math.max(0, obj.roughness ?? 0));
+      const sketch = rough && ["rect", "roundRect", "ellipse", "diamond", "triangle", "star"].includes(obj.type)
+        ? `<defs><filter id="sketch-${index}" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="4" result="noise"/><feDisplacementMap in="SourceGraphic" in2="noise" scale="${rough * 1.5}"/></filter></defs>`
+        : "";
+      if (sketch) parts.push(sketch);
+      parts.push(`<g opacity="${clamp(obj.opacity, 0, 1)}"${transform}${sketch ? ` filter="url(#sketch-${index})"` : ""}>${body}</g>`);
+    }
   }
   parts.push(`</svg>`);
   return parts.join("");

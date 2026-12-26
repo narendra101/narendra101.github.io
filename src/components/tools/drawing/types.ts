@@ -23,6 +23,7 @@ export type ToolId =
   | "sticky"
   | "connector"
   | "frame"
+  | "laser"
   | "panel"
   | "bubble"
   | "thought"
@@ -107,10 +108,11 @@ export type ObjectType =
   | "frame"
   | "bubble"
   | "thought"
-  | "caption";
+  | "caption"
+  | "image";
 
 export type Arrowhead = "none" | "arrow" | "triangle" | "dot" | "bar";
-export type ConnectorRoute = "straight" | "horizontal" | "vertical";
+export type ConnectorRoute = "straight" | "horizontal" | "vertical" | "curved";
 /** Coordinates in the connector's endpoint basis, so bends follow bound shapes. */
 export interface ConnectorBend { along: number; side: number }
 
@@ -153,6 +155,11 @@ export interface VecObject {
   lineStyle?: "solid" | "dashed" | "dotted";
   fillStyle?: "solid" | "hachure" | "crosshatch";
   labelBackground?: string;
+  /** 0 keeps outlines precise. Higher values add a deterministic sketch stroke. */
+  roughness?: number;
+  /** Embedded PNG data, so image objects survive project saves and sharing. */
+  imageData?: string;
+  imageCrop?: { x: number; y: number; w: number; h: number };
   dashed?: boolean;
   visible?: boolean;
   locked?: boolean;

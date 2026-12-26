@@ -28,10 +28,29 @@ export function connectorPoints(start: Point, end: Point, route?: ConnectorRoute
   } else if (route === "vertical") {
     const y = (start.y + end.y) / 2;
     middle = [{ x: start.x, y }, { x: end.x, y }];
+  } else if (route === "curved") {
+    middle = [{ x: start.x + dx * 0.5, y: start.y }, { x: start.x + dx * 0.5, y: end.y }];
   }
   return [start, ...middle, end].filter((p, i, list) =>
     i === 0 || Math.hypot(p.x - list[i - 1].x, p.y - list[i - 1].y) > 0.001
   );
+}
+
+/** Sample a smooth Catmull–Rom curve while keeping the editable control points. */
+export function smoothConnector(points: Point[]): Point[] {
+  if (points.length < 3) return points;
+  const result: Point[] = [points[0]];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[Math.max(0, i - 1)], b = points[i];
+    const c = points[i + 1], d = points[Math.min(points.length - 1, i + 2)];
+    for (let j = 1; j <= 12; j++) {
+      const t = j / 12, t2 = t * t, t3 = t2 * t;
+      const at = (p: number, q: number, r: number, s: number) =>
+        0.5 * (2 * q + (-p + r) * t + (2 * p - 5 * q + 4 * r - s) * t2 + (-p + 3 * q - 3 * r + s) * t3);
+      result.push({ x: at(a.x, b.x, c.x, d.x), y: at(a.y, b.y, c.y, d.y) });
+    }
+  }
+  return result;
 }
 
 export function distanceToConnector(point: Point, points: Point[]): number {

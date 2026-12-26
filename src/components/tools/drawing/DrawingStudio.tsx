@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -34,10 +34,15 @@ import type { TrackTarget } from "./StudioTimelines";
 import { CommandPalette, ExportDialog, Modal, NewDocDialog, ResizeDialog, ShortcutsDialog } from "./StudioDialogs";
 import type { ExportSettings, PaletteCommand } from "./StudioDialogs";
 import { comicPanels, makeSampleArtwork, whiteboardTemplate } from "./templates";
+import { BoardTools } from "./BoardTools";
+import type { BoardPanel } from "./BoardTools";
+import { boardBounds, readBoardLink } from "./boardWorkspace";
+import type { BoardSnapshot } from "./boardWorkspace";
+import { imageToBoardData } from "./boardImages";
+import { flowchartObjects } from "./boardDiagrams";
 import "./drawingStudio.css";
 
 const ACCENT = "#ff8a4c";
-const ExcalidrawWorkspace = lazy(() => import("./ExcalidrawWorkspace"));
 const GRID = 24;
 const BOARD_BG = "#10141c";
 const BOARD_INK = "#e5e7eb";
@@ -93,6 +98,7 @@ const MODE_TOOLS: Record<Mode, ToolDefItem[]> = {
     { id: "text", label: "Text", icon: Type, key: "t" },
     { id: "sticky", label: "Sticky note", icon: StickyNote, key: "s" },
     { id: "frame", label: "Frame / section", icon: Frame, key: "f" },
+    { id: "laser", label: "Laser pointer", icon: Sparkles, key: "j" },
     { id: "eraser", label: "Erase object", icon: Eraser, key: "e" },
   ],
   comic: [
@@ -252,39 +258,6 @@ const HANDLES: { id: string; fx: number; fy: number }[] = [
 ];
 
 export function DrawingStudio() {
-  const [nativeBoard, setNativeBoard] = useState(() => typeof window !== "undefined" && window.location.hash.startsWith("#drawing="));
-  useEffect(() => {
-    if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
-    const manifest = document.createElement("link");
-    manifest.rel = "manifest";
-    manifest.href = "/drawing-studio.webmanifest";
-    document.head.appendChild(manifest);
-    let cancelled = false;
-    void navigator.serviceWorker.register("/drawing-studio-sw.js", { scope: "/tools/drawing-studio/" })
-      .then(() => navigator.serviceWorker.ready)
-      .then((registration) => {
-        if (cancelled) return;
-        const urls = performance.getEntriesByType("resource").map((entry) => entry.name);
-        registration.active?.postMessage({ type: "CACHE_DRAWING_ASSETS", urls });
-      }).catch(() => { /* The editor remains available without offline installation. */ });
-    return () => { cancelled = true; manifest.remove(); };
-  }, []);
-  return <>
-    <div hidden={nativeBoard}>
-      <StudioCore active={!nativeBoard} openExcalidraw={() => setNativeBoard(true)} />
-    </div>
-    {nativeBoard && <Suspense fallback={<div className="fixed inset-0 z-[100] grid place-items-center bg-[#10141c] text-white">Loading Excalidraw…</div>}>
-      <ExcalidrawWorkspace onClose={() => {
-        if (window.location.hash.startsWith("#drawing=")) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-        setNativeBoard(false);
-      }} />
-    </Suspense>}
-  </>;
-}
-
-function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidraw: () => void }) {
-  const activeRef = useRef(active);
-  activeRef.current = active;
   const rootRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -294,6 +267,8 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
   const leftRulerRef = useRef<HTMLCanvasElement>(null);
   const coordRef = useRef<HTMLSpanElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const boardImageInputRef = useRef<HTMLInputElement>(null);
+  const laserRef = useRef<{ x: number; y: number; time: number }[]>([]);
   const projectInputRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<StudioDoc | null>(null);
   if (!docRef.current) docRef.current = createDoc(1280, 800, "#ffffff");
@@ -374,6 +349,9 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [penCount, setPenCount] = useState(0);
   const [modal, setModal] = useState<ModalId>(null);
+  const [boardPanel, setBoardPanel] = useState<BoardPanel>(null);
+  const [incomingBoard, setIncomingBoard] = useState<BoardSnapshot | null>(null);
+  const [presentFrame, setPresentFrame] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [photo, setPhoto] = useState<PhotoAdjust>(defaultPhotoAdjust());
@@ -418,7 +396,32 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
   // Display-only toggles change what the canvas draws. Redraw after they change.
   useEffect(() => {
     scheduleRender();
-  }, [onion, showGrid, showRulers, symmetry, tool, focusMode, showLeft, showRight, scheduleRender]);
+  }, [onion, showGrid, showRulers, symmetry, tool, focusMode, showLeft, showRight, presentFrame, scheduleRender]);
+
+  useEffect(() => {
+    if (!presentFrame) return;
+    const raf = requestAnimationFrame(() => {
+      const frame = docRef.current!.objects.find((o) => o.id === presentFrame);
+      if (frame) focusBoardBox(frame);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [presentFrame]);
+
+  useEffect(() => {
+    window.addEventListener("studio-board-image-ready", scheduleRender);
+    return () => window.removeEventListener("studio-board-image-ready", scheduleRender);
+  }, [scheduleRender]);
+
+  useEffect(() => {
+    if (restoring || !window.location.hash.startsWith("#studio-board=")) return;
+    const hash = window.location.hash;
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    void readBoardLink(hash).then((board) => {
+      setIncomingBoard(board);
+      if (modeRef.current !== "whiteboard") switchMode("whiteboard");
+      setBoardPanel("incoming");
+    }).catch(() => toast("This board link could not be opened.", "error"));
+  }, [restoring]);
 
   useEffect(() => {
     if (lineDraftRef.current && tool !== lineDraftRef.current.type) {
@@ -476,14 +479,103 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
     const cw = wrap.clientWidth;
     const ch = wrap.clientHeight;
     if (cw < 10 || ch < 10) return;
+    const box = modeRef.current === "whiteboard" && d.objects.length ? boardBounds(d.objects) : { x: 0, y: 0, w: d.width, h: d.height };
     const pad = 72;
-    const z = clamp(Math.min((cw - pad * 2) / d.width, (ch - pad * 2) / d.height), 0.02, 8);
+    const z = clamp(Math.min((cw - pad * 2) / box.w, (ch - pad * 2) / box.h), 0.02, 8);
     viewRef.current.zoom = z;
-    viewRef.current.x = (cw - d.width * z) / 2;
-    viewRef.current.y = (ch - d.height * z) / 2;
+    viewRef.current.x = (cw - box.w * z) / 2 - box.x * z;
+    viewRef.current.y = (ch - box.h * z) / 2 - box.y * z;
     viewInitRef.current = true;
     setZoomPct(Math.round(z * 100));
     scheduleRender();
+  }
+
+  function focusBoardBox(box: Box) {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const zoom = clamp(Math.min((wrap.clientWidth - 100) / Math.max(1, box.w), (wrap.clientHeight - 100) / Math.max(1, box.h)), 0.02, 8);
+    viewRef.current = { zoom, x: (wrap.clientWidth - box.w * zoom) / 2 - box.x * zoom, y: (wrap.clientHeight - box.h * zoom) / 2 - box.y * zoom };
+    setZoomPct(Math.round(zoom * 100));
+    scheduleRender();
+  }
+
+  function focusBoardObject(id: string) {
+    const d = docRef.current!;
+    const obj = d.objects.find((o) => o.id === id);
+    if (!obj) return;
+    setSelectedIds([id]);
+    const b = boundsOf(obj, d.objects);
+    focusBoardBox({ x: b.x - 60, y: b.y - 60, w: Math.max(120, b.w + 120), h: Math.max(120, b.h + 120) });
+    bump();
+  }
+
+  function insertBoardObjects(items: VecObject[]) {
+    const d = docRef.current!;
+    if (!items.length) return;
+    const copies = cloneBoardObjects(items, items);
+    const box = boardBounds(copies);
+    const v = viewRef.current;
+    const wrap = wrapRef.current;
+    const dx = ((wrap?.clientWidth ?? 600) / 2 - v.x) / v.zoom - box.x - box.w / 2;
+    const dy = ((wrap?.clientHeight ?? 400) / 2 - v.y) / v.zoom - box.y - box.h / 2;
+    for (const obj of copies) { obj.x += dx; obj.y += dy; }
+    mutateObjects("Insert board objects", (objects) => objects.push(...copies));
+    setSelectedIds(copies.map((o) => o.id));
+    setTool("select");
+    scheduleRender();
+  }
+
+  async function insertBoardImage(file: File) {
+    try {
+      const image = await imageToBoardData(file);
+      const v = viewRef.current, wrap = wrapRef.current;
+      const scale = Math.min(1, 480 / Math.max(image.width, image.height));
+      const w = image.width * scale, h = image.height * scale;
+      const obj = defaultObject("image", { id: uid("obj"), name: file.name, imageData: image.data, x: ((wrap?.clientWidth ?? 600) / 2 - v.x) / v.zoom - w / 2, y: ((wrap?.clientHeight ?? 400) / 2 - v.y) / v.zoom - h / 2, w, h, fill: "none", stroke: "none", strokeWidth: 0 });
+      mutateObjects("Add image", (objects) => objects.push(obj));
+      setSelectedIds([obj.id]); setTool("select"); scheduleRender();
+    } catch { toast("This image could not be opened.", "error"); }
+  }
+
+  function presentBoardFrame(id?: string) {
+    const frames = docRef.current!.objects.filter((o) => o.type === "frame" && o.visible !== false);
+    const frame = id ? frames.find((o) => o.id === id) : frames[0];
+    if (!frame) { toast("Add a frame to present.", "error"); return; }
+    setPresentFrame(frame.id);
+    setSelectedIds([]);
+    focusBoardBox(frame);
+  }
+
+  function stepBoardFrame(delta: number) {
+    const frames = docRef.current!.objects.filter((o) => o.type === "frame" && o.visible !== false);
+    const index = frames.findIndex((o) => o.id === presentFrame);
+    const next = frames[index + delta];
+    if (next) presentBoardFrame(next.id);
+  }
+
+  function boardFlowchartStep(key: string, create: boolean): boolean {
+    const d = docRef.current!;
+    const current = d.objects.find((o) => selectedIdsRef.current.includes(o.id) && !["line", "arrow", "path", "frame"].includes(o.type));
+    if (!current) return false;
+    const direction = key === "ArrowRight" ? [1, 0] : key === "ArrowLeft" ? [-1, 0] : key === "ArrowDown" ? [0, 1] : [0, -1];
+    if (create) {
+      const next = { ...structuredClone(current), id: uid("obj"), groupId: undefined, text: "", name: undefined, locked: false,
+        x: current.x + direction[0] * (current.w + 100), y: current.y + direction[1] * (current.h + 100) };
+      const arrow = defaultObject("arrow", { id: uid("obj"), x: current.x + current.w / 2, y: current.y + current.h / 2,
+        w: next.x - current.x, h: next.y - current.y, startId: current.id, endId: next.id, stroke: current.stroke === "none" ? fg : current.stroke });
+      mutateObjects("Add flowchart node", (objects) => objects.push(next, arrow));
+      setSelectedIds([next.id]); scheduleRender();
+      return true;
+    }
+    const neighbors = d.objects.filter((o) => o.type === "arrow" || o.type === "line").flatMap((o) =>
+      o.startId === current.id && o.endId ? [o.endId] : o.endId === current.id && o.startId ? [o.startId] : []);
+    const next = d.objects.filter((o) => neighbors.includes(o.id)).map((o) => {
+      const dx = o.x + o.w / 2 - current.x - current.w / 2, dy = o.y + o.h / 2 - current.y - current.h / 2;
+      return { obj: o, score: dx * direction[0] + dy * direction[1], side: Math.abs(dx * direction[1] - dy * direction[0]) };
+    }).filter((n) => n.score > 0).sort((a, b) => a.side - b.side || a.score - b.score)[0];
+    if (!next) return false;
+    focusBoardObject(next.obj.id);
+    return true;
   }
 
   function setZoomAt(nextZoom: number, sx: number, sy: number) {
@@ -1784,6 +1876,14 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
     ctx.clearRect(0, 0, cw, ch);
     ctx.fillStyle = "#0d1015";
     ctx.fillRect(0, 0, cw, ch);
+    if (mode === "whiteboard") {
+      ctx.fillStyle = presentFrame ? "#0d1015" : d.bg === "transparent" ? "#f4f6f8" : d.bg;
+      ctx.fillRect(0, 0, cw, ch);
+      if (d.bg === "transparent") {
+        const pattern = ctx.createPattern(getCheckerTile(), "repeat");
+        if (pattern) { ctx.fillStyle = pattern; ctx.fillRect(0, 0, cw, ch); }
+      }
+    }
     const v = viewRef.current;
     const S = (x: number, y: number) => ({ x: v.x + x * v.zoom, y: v.y + y * v.zoom });
     const rectScreen = (b: Box) => {
@@ -1795,6 +1895,7 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
     ctx.translate(v.x, v.y);
     ctx.scale(v.zoom, v.zoom);
     const isTransparent = d.bg === "transparent";
+    if (mode !== "whiteboard") {
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.55)";
     ctx.shadowBlur = 36 / v.zoom;
@@ -1811,10 +1912,20 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
         ctx.restore();
       }
     }
+    }
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, d.width, d.height);
-    ctx.clip();
+    if (mode !== "whiteboard") {
+      ctx.beginPath();
+      ctx.rect(0, 0, d.width, d.height);
+      ctx.clip();
+    } else if (presentFrame) {
+      const frame = d.objects.find((o) => o.id === presentFrame);
+      if (frame) {
+        ctx.beginPath(); ctx.rect(frame.x, frame.y, frame.w, frame.h); ctx.clip();
+        ctx.fillStyle = d.bg === "transparent" ? "#ffffff" : d.bg;
+        ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
+      }
+    }
 
     const currentMode = mode;
     if (currentMode === "pixel") {
@@ -1862,7 +1973,7 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
         ctx.restore();
       }
     } else {
-      if (showGrid || currentMode === "whiteboard") {
+      if (!presentFrame && (showGrid || currentMode === "whiteboard")) {
         if (v.zoom * GRID >= 5) {
           const darkSurface = d.bg !== "transparent" && !isLightHex(d.bg);
           ctx.save();
@@ -1872,13 +1983,17 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
               ? darkSurface ? "rgba(255,255,255,0.07)" : "rgba(100,116,139,0.13)"
               : darkSurface ? "rgba(255,255,255,0.11)" : "rgba(100,116,139,0.19)";
           ctx.beginPath();
-          for (let x = 0; x <= d.width; x += GRID) {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, d.height);
+          const left = currentMode === "whiteboard" ? Math.floor(-v.x / v.zoom / GRID) * GRID : 0;
+          const top = currentMode === "whiteboard" ? Math.floor(-v.y / v.zoom / GRID) * GRID : 0;
+          const right = currentMode === "whiteboard" ? (cw - v.x) / v.zoom : d.width;
+          const bottom = currentMode === "whiteboard" ? (ch - v.y) / v.zoom : d.height;
+          for (let x = left; x <= right; x += GRID) {
+            ctx.moveTo(x, top);
+            ctx.lineTo(x, bottom);
           }
-          for (let y = 0; y <= d.height; y += GRID) {
-            ctx.moveTo(0, y);
-            ctx.lineTo(d.width, y);
+          for (let y = top; y <= bottom; y += GRID) {
+            ctx.moveTo(left, y);
+            ctx.lineTo(right, y);
           }
           ctx.stroke();
           ctx.restore();
@@ -1998,11 +2113,32 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
     ctx.restore();
     ctx.restore();
 
+    if (laserRef.current.length) {
+      const now = performance.now();
+      laserRef.current = laserRef.current.filter((p) => now - p.time < 900);
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineWidth = 5;
+      ctx.shadowColor = "#ff374f";
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = "#ff374f";
+      for (let i = 1; i < laserRef.current.length; i++) {
+        const a = laserRef.current[i - 1], b = laserRef.current[i];
+        if (b.time - a.time > 120) continue;
+        ctx.globalAlpha = Math.max(0, 1 - (now - b.time) / 900);
+        ctx.beginPath();
+        ctx.moveTo(v.x + a.x * v.zoom, v.y + a.y * v.zoom);
+        ctx.lineTo(v.x + b.x * v.zoom, v.y + b.y * v.zoom);
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (laserRef.current.length) window.setTimeout(scheduleRender, 60);
+    }
     const page = rectScreen({ x: 0, y: 0, w: d.width, h: d.height });
     ctx.save();
     ctx.strokeStyle = "rgba(255,255,255,0.14)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(Math.round(page.x) + 0.5, Math.round(page.y) + 0.5, Math.round(page.w), Math.round(page.h));
+    if (mode !== "whiteboard") ctx.strokeRect(Math.round(page.x) + 0.5, Math.round(page.y) + 0.5, Math.round(page.w), Math.round(page.h));
     ctx.restore();
 
     // Hover outline and edge dots. Drag a dot to start a bound arrow, like Excalidraw.
@@ -2296,6 +2432,15 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
 
   function startVectorDrag(ids: string[], pt: { x: number; y: number }) {
     const d = docRef.current!;
+    if (modeRef.current === "whiteboard") {
+      const frames = d.objects.filter((o) => ids.includes(o.id) && o.type === "frame");
+      const contained = d.objects.filter((o) => !o.locked && frames.some((frame) => {
+        if (o.id === frame.id || o.type === "frame") return false;
+        const b = boundsOf(o, d.objects);
+        return b.x >= frame.x && b.y >= frame.y && b.x + b.w <= frame.x + frame.w && b.y + b.h <= frame.y + frame.h;
+      }));
+      ids = Array.from(new Set([...ids, ...contained.map((o) => o.id)]));
+    }
     const startPos: Record<string, { x: number; y: number }> = {};
     const startLines: Record<string, VecObject> = {};
     for (const id of ids) {
@@ -2531,8 +2676,10 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
       x = Math.round(x / GRID) * GRID;
       y = Math.round(y / GRID) * GRID;
     }
-    x = clamp(x, 0, Math.max(0, d.width - w));
-    y = clamp(y, 0, Math.max(0, d.height - h));
+    if (mode !== "whiteboard") {
+      x = clamp(x, 0, Math.max(0, d.width - w));
+      y = clamp(y, 0, Math.max(0, d.height - h));
+    }
     const obj = defaultObject("sticky", { id: uid("obj"), x, y, w, h, fill: stickyColor, text: "New note", name: "Note" });
     d.objects.push(obj);
     pushObjectsHistory("Add sticky note", before, JSON.stringify(d.objects));
@@ -3452,7 +3599,7 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
       return;
     }
     if (nonTouchPointerRef.current !== null) return;
-    if (modal) return;
+    if (modal || boardPanel || presentFrame) return;
     try { canvasRef.current?.setPointerCapture(e.pointerId); } catch { /* pointer already ended */ }
     pointersRef.current.set(e.pointerId, localPoint(e));
     if (pointersRef.current.size >= 2) {
@@ -3516,7 +3663,7 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
 
   function onPointerDown(e: ReactPointerEvent<HTMLCanvasElement>) {
     if (textEditRef.current) commitTextEdit(false);
-    if (modal) return;
+    if (modal || boardPanel || presentFrame) return;
     const canvas = canvasRef.current!;
     try {
       canvas.setPointerCapture(e.pointerId);
@@ -3560,6 +3707,12 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
     }
     if (e.button !== 0) return;
     const currentMode = mode;
+    if (currentMode === "whiteboard" && tool === "laser") {
+      laserRef.current.push({ ...pt, time: performance.now() });
+      dragRef.current = { kind: "laser" };
+      scheduleRender();
+      return;
+    }
     if (currentMode === "pixel") {
       pixelPointerDown(pt);
       return;
@@ -3793,6 +3946,10 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
     const toDocEv = (ev: { clientX: number; clientY: number }) => ({ x: (ev.clientX - rect.left - v.x) / v.zoom, y: (ev.clientY - rect.top - v.y) / v.zoom });
     const pt = toDocEv(e);
     switch (d.kind) {
+      case "laser":
+        for (const ev of coalesced.length ? coalesced : [native]) laserRef.current.push({ ...toDocEv(ev), time: performance.now() });
+        scheduleRender();
+        return;
       case "pan": {
         if (d.startSx == null || d.viewX == null) return;
         v.x = d.viewX + (lp.x - d.startSx);
@@ -4343,6 +4500,8 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
 
   function switchMode(next: Mode) {
     if (next === modeRef.current) return;
+    setPresentFrame(null);
+    setBoardPanel(null);
     if (penRef.current) finishPen(false);
     lineDraftRef.current = null;
     if (dragRef.current) cancelPointerEdit();
@@ -4426,6 +4585,13 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
 
   function handleKeyDown(e: KeyboardEvent) {
     if (exportProgress !== null || restoring) return;
+    if (boardPanel) return;
+    if (presentFrame) {
+      if (e.key === "Escape") { e.preventDefault(); setPresentFrame(null); scheduleRender(); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); stepBoardFrame(1); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); stepBoardFrame(-1); }
+      return;
+    }
     if (e.key === "Escape") {
       if (modal) {
         setModal(null);
@@ -4454,6 +4620,12 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
     const mod = e.metaKey || e.ctrlKey;
     const key = e.key;
     const lower = key.toLowerCase();
+    if (modeRef.current === "whiteboard") {
+      if (mod && lower === "f") { e.preventDefault(); setBoardPanel("find"); return; }
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && (mod || e.altKey)) {
+        if (boardFlowchartStep(key, mod)) { e.preventDefault(); return; }
+      }
+    }
     if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV")) {
       e.preventDefault();
       if (e.code === "KeyC") copyObjectStyle();
@@ -4688,7 +4860,7 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
   }, []);
 
   useEffect(() => {
-    const down = (e: KeyboardEvent) => { if (activeRef.current) keyHandlerRef.current(e); };
+    const down = (e: KeyboardEvent) => keyHandlerRef.current(e);
     const up = (e: KeyboardEvent) => {
       if (e.key === " ") {
         spaceRef.current = false;
@@ -4711,9 +4883,15 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (!activeRef.current) return;
       const target = e.target as HTMLElement | null;
       if (isTypingTarget(target) || textEditRef.current || latestRef.current.modal || latestRef.current.exportProgress !== null || latestRef.current.restoring) return;
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (modeRef.current === "whiteboard" && /^\s*(flowchart|graph)\s+/i.test(text)) {
+        e.preventDefault();
+        try { insertBoardObjects(flowchartObjects(text)); }
+        catch (error) { toast(error instanceof Error ? error.message : "Could not import flowchart.", "error"); }
+        return;
+      }
       const items = e.clipboardData?.items;
       if (items) {
         for (const item of Array.from(items)) {
@@ -4972,9 +5150,6 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
         </div>
         <div className="mx-1 hidden h-6 w-px bg-white/[0.08] sm:block" />
         <nav className="ds-workspaces flex min-w-0 items-center gap-0.5 overflow-x-auto" aria-label="Workspaces">
-          <button type="button" onClick={openExcalidraw} title="Open the full Excalidraw editor" aria-label="Excalidraw workspace" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#a78bfa]/45 bg-[#a78bfa]/10 px-2.5 text-[11px] font-semibold text-[#d5c7ff] hover:bg-[#a78bfa]/20">
-            <Shapes className="h-3.5 w-3.5" /><span>Excalidraw</span>
-          </button>
           {MODES.map((m) => (
             <button
               key={m.id}
@@ -5040,7 +5215,7 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
       </header>
 
       {/* Contextual options bar */}
-      {!focusMode && (
+      {!focusMode && !presentFrame && (
         <div className="ds-options ds-panel flex min-h-[42px] shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5">
           <div className="flex items-center gap-1.5">
             <button type="button" title="Foreground color" onClick={() => chooseFg(fg)} className="h-6 w-6 rounded-lg border-2 border-white/70 shadow-inner" style={{ background: fg }} />
@@ -5171,6 +5346,17 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
               Snap
             </button>
           )}
+          {mode === "whiteboard" && !focusMode && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" className={chipBtn} onClick={() => setBoardPanel("find")}>Find</button>
+              <button type="button" className={chipBtn} onClick={() => setBoardPanel("library")}>Library</button>
+              <button type="button" className={chipBtn} onClick={() => setBoardPanel("diagram")}>Import diagram</button>
+              <button type="button" className={chipBtn} onClick={() => boardImageInputRef.current?.click()}>Image</button>
+              <button type="button" className={chipBtn} onClick={() => setBoardPanel("share")}>Share</button>
+              <button type="button" className={chipBtn} onClick={() => setBoardPanel("export")}>Export board</button>
+              <button type="button" className={chipBtn} onClick={() => presentBoardFrame()}>Present</button>
+            </div>
+          )}
           {mode === "whiteboard" && (
             <button type="button" title="Keep the current drawing tool active after creating a shape" aria-pressed={toolLocked} onClick={() => setToolLocked((v) => !v)} className={chipBtn + (toolLocked ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")}>
               <Lock className="h-3.5 w-3.5" /> Lock tool
@@ -5216,7 +5402,7 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
 
       {/* Main area */}
       <div className="relative flex min-h-0 flex-1">
-        {showLeft && !focusMode && (
+        {showLeft && !focusMode && !presentFrame && (
           <aside className="ds-side-left ds-panel ds-scroll flex flex-col items-center gap-1 overflow-y-auto border-r py-2">
             {MODE_TOOLS[mode].map((t) => (
               <IconButton key={t.id} title={`${t.label} (${t.key.toUpperCase()})`} active={tool === t.id} onClick={() => setTool(t.id)} className="h-9 w-9">
@@ -5252,7 +5438,13 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
             onDoubleClick={onDoubleClick}
             onContextMenu={(e) => e.preventDefault()}
           />
-          {showRulers && !focusMode && (
+          {presentFrame && <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-white/15 bg-[#11141b] px-3 py-2 text-white shadow-xl">
+            <button type="button" className={chipBtn} onClick={() => stepBoardFrame(-1)}>Previous</button>
+            <span className="whitespace-nowrap text-xs">{doc.objects.filter((o) => o.type === "frame" && o.visible !== false).findIndex((o) => o.id === presentFrame) + 1} / {doc.objects.filter((o) => o.type === "frame" && o.visible !== false).length}</span>
+            <button type="button" className={chipBtn} onClick={() => stepBoardFrame(1)}>Next</button>
+            <button type="button" className={chipBtn} onClick={() => setPresentFrame(null)}>Exit</button>
+          </div>}
+          {showRulers && !focusMode && !presentFrame && (
             <>
               <canvas ref={topRulerRef} className="pointer-events-none absolute left-0 top-0" style={{ width: "100%", height: 20 }} />
               <canvas ref={leftRulerRef} className="pointer-events-none absolute left-0 top-0" style={{ width: 20, height: "100%" }} />
@@ -5346,10 +5538,10 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
           </div>
         </div>
 
-        {sidebarOpen && !focusMode && (
+        {sidebarOpen && !focusMode && !presentFrame && (
           <button type="button" aria-label="Close side panel" className="ds-panel-backdrop" onClick={() => setShowRight(false)} />
         )}
-        {sidebarOpen && !focusMode && (
+        {sidebarOpen && !focusMode && !presentFrame && (
           <aside className="ds-side-right ds-panel ds-scroll flex flex-col overflow-y-auto border-l">
             <button type="button" className="ds-panel-close" onClick={() => setShowRight(false)}><X className="h-4 w-4" /> Close panel</button>
             <Section title="Color" badge={fg.toUpperCase()}>
@@ -5503,12 +5695,13 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
                               <label className="block">
                                 <span className={miniLabel}>Route</span>
                                 <StudioSelect
-                                  value={single.bends?.length ? "custom" : single.route ?? "straight"}
+                                  value={single.bends?.length && single.route !== "curved" ? "custom" : single.route ?? "straight"}
                                   onChange={(v) => { if (v !== "custom") patch({ route: v as ConnectorRoute, bends: [] }, "route", "Change line route"); }}
                                   options={[
                                     { value: "straight", label: "Straight" },
                                     { value: "horizontal", label: "Elbow, horizontal first" },
                                     { value: "vertical", label: "Elbow, vertical first" },
+                                    { value: "curved", label: "Curved" },
                                     ...(single.bends?.length ? [{ value: "custom", label: "Custom points" }] : []),
                                   ]}
                                   title="Line route"
@@ -5579,6 +5772,24 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
                             <SliderRow label="Corner radius" value={Math.round(single.radius ?? 0)} min={0} max={120} onChange={(v) => patch({ radius: v }, "radius", "Corner radius")} />
                           )}
                           <SliderRow label="Stroke width" value={Math.round(single.strokeWidth ?? 2)} min={0} max={40} onChange={(v) => patch({ strokeWidth: v }, "strokeWidth")} display={`${Math.round(single.strokeWidth ?? 2)}px`} />
+                          {mode === "whiteboard" && ["rect", "roundRect", "ellipse", "diamond", "triangle", "star"].includes(single.type) && <SliderRow label="Sketch roughness" value={single.roughness ?? 0} min={0} max={3} onChange={(v) => patch({ roughness: v }, "roughness")} />}
+                          {single.type === "image" && (() => {
+                            const crop = single.imageCrop ?? { x: 0, y: 0, w: 1, h: 1 };
+                            const edges = { Left: crop.x, Top: crop.y, Right: 1 - crop.x - crop.w, Bottom: 1 - crop.y - crop.h };
+                            return <div className="space-y-1.5">
+                              <span className={miniLabel}>Image crop</span>
+                              {(["Left", "Top", "Right", "Bottom"] as const).map((edge) => <SliderRow key={edge} label={edge} min={0} max={90} value={Math.round(edges[edge] * 100)} onChange={(v) => {
+                                const next = { ...crop };
+                                const right = 1 - crop.x - crop.w, bottom = 1 - crop.y - crop.h;
+                                if (edge === "Left") { next.x = Math.min(v / 100, 0.95 - right); next.w = 1 - next.x - right; }
+                                if (edge === "Right") next.w = Math.max(0.05, 1 - crop.x - v / 100);
+                                if (edge === "Top") { next.y = Math.min(v / 100, 0.95 - bottom); next.h = 1 - next.y - bottom; }
+                                if (edge === "Bottom") next.h = Math.max(0.05, 1 - crop.y - v / 100);
+                                patch({ imageCrop: next }, "crop-" + edge, "Crop image");
+                              }} />)}
+                              <button type="button" className={chipBtn} onClick={() => patch({ imageCrop: undefined }, "crop-reset", "Reset crop")}>Reset crop</button>
+                            </div>;
+                          })()}
                           <label className="block">
                             <span className={miniLabel}>Stroke style</span>
                             <StudioSelect
@@ -5885,6 +6096,10 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
       </footer>
 
       <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={onImageInput} />
+      <input ref={boardImageInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => {
+        const file = e.target.files?.[0]; e.target.value = "";
+        if (file) void insertBoardImage(file);
+      }} />
       <input ref={projectInputRef} type="file" accept=".json,application/json" className="hidden" onChange={onProjectInput} />
 
       {restoring && <div className="absolute inset-0 z-[90] flex items-center justify-center bg-[#0a0c10] text-sm text-white/70" role="status"><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Opening studio…</div>}
@@ -5906,6 +6121,8 @@ function StudioCore({ active, openExcalidraw }: { active: boolean; openExcalidra
           void copyPng(settings);
         }}
       />
+      <BoardTools panel={boardPanel} onClose={() => setBoardPanel(null)} objects={doc.objects} selectedIds={selectedIds} background={doc.bg}
+        incoming={incomingBoard} onInsert={insertBoardObjects} onFocus={focusBoardObject} />
       <Modal open={exportProgress !== null} title="Exporting motion video" onClose={() => { cancelExportRef.current = true; }}>
         <div className="space-y-3">
           <div className="flex justify-between text-xs text-white/70"><span>Recording timeline</span><span>{exportProgress ?? 0}%</span></div>
