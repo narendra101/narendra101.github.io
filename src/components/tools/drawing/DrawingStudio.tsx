@@ -7,7 +7,7 @@ import {
   FlipHorizontal, FlipVertical, Focus, FolderOpen, Frame, Grid3x3, Hand, HelpCircle, Italic, Lasso, Layers, Layers2,
   LayoutGrid, Loader2, Lock, Maximize2, Menu, MessageCircle, MessageSquare, Minus, MousePointer2, PaintBucket, Palette,
   PanelLeft, PanelRight, Pencil, PenTool, Pipette, Plus, RectangleHorizontal, Redo2, RotateCw, Save, Scissors, SendToBack,
-  Shapes, Shuffle, Smile, Sparkles, Spline, Square, SquareDashed, StickyNote, Sun, Trash2, Type, Undo2, Unlock, Wand2,
+  Shapes, Shuffle, Smile, Sparkles, Spline, Square, SquareDashed, StickyNote, Sun, Trash2, Type, Undo2, Unlock, Wand2, CornerDownRight,
   X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { BLEND_MODES, FONT_FAMILIES, defaultMotion, defaultObject, defaultPhotoAdjust } from "./types";
@@ -94,6 +94,7 @@ const MODE_TOOLS: Record<Mode, ToolDefItem[]> = {
     { id: "ellipse", label: "Ellipse", icon: Circle, key: "o" },
     { id: "arrow", label: "Arrow", icon: ArrowUpRight, key: "a" },
     { id: "curved-arrow", label: "Curved arrow", icon: Spline, key: "c" },
+    { id: "elbow-arrow", label: "Elbow arrow", icon: CornerDownRight, key: "g" },
     { id: "line", label: "Line", icon: Minus, key: "l" },
     { id: "pen", label: "Draw", icon: Pencil, key: "p" },
     { id: "text", label: "Text", icon: Type, key: "t" },
@@ -184,6 +185,7 @@ interface DragState {
   connectorRoute?: ConnectorRoute;
   connectorIndex?: number;
   connectorPoints?: Point[];
+  elbowSegment?: { a: Point; b: Point };
   connectorId?: string;
   startLines?: Record<string, VecObject>;
 }
@@ -520,7 +522,10 @@ export function DrawingStudio() {
     const wrap = wrapRef.current;
     const dx = ((wrap?.clientWidth ?? 600) / 2 - v.x) / v.zoom - box.x - box.w / 2;
     const dy = ((wrap?.clientHeight ?? 400) / 2 - v.y) / v.zoom - box.y - box.h / 2;
-    for (const obj of copies) { obj.x += dx; obj.y += dy; }
+    for (const obj of copies) {
+      obj.x += dx; obj.y += dy;
+      if (obj.elbowFixed) for (const p of [obj.elbowFixed.a, obj.elbowFixed.b]) { p.x += dx; p.y += dy; }
+    }
     mutateObjects("Insert board objects", (objects) => objects.push(...copies));
     setSelectedIds(copies.map((o) => o.id));
     setTool("select");
@@ -2083,9 +2088,9 @@ export function DrawingStudio() {
         ctx.restore();
       }
       if (dg && dg.kind === "connector" && dg.startAnchor) {
-        if (dg.connectorRoute === "curved") {
+        if (dg.connectorRoute === "curved" || dg.connectorRoute === "elbow") {
           const preview = makeConnector("arrow", [dg.startAnchor, { x: dg.ex!, y: dg.ey! }]);
-          preview.route = "curved";
+          preview.route = dg.connectorRoute;
           drawObject(ctx, preview, []);
         } else {
           ctx.save();
@@ -2313,7 +2318,11 @@ export function DrawingStudio() {
         if (tool === "select") {
           const line = selObjs.length === 1 && (selObjs[0].type === "line" || selObjs[0].type === "arrow") ? selObjs[0] : null;
           if (line) {
-            for (const handle of connectorHandlePoints(resolveConnector(line, d.objects))) {
+            const points = resolveConnector(line, d.objects);
+            const handles = isElbow(line)
+              ? [{ point: points[0], midpoint: false }, { point: points[points.length - 1], midpoint: false }, ...elbowHandles(points).map((h) => ({ point: h.point, midpoint: true }))]
+              : connectorHandlePoints(points);
+            for (const handle of handles) {
               const p = S(handle.point.x, handle.point.y);
               ctx.fillStyle = handle.midpoint ? "#ffcfad" : "#ffffff";
               ctx.strokeStyle = ACCENT;
@@ -2475,12 +2484,34 @@ export function DrawingStudio() {
     return handles;
   }
 
+  function isElbow(obj: VecObject) {
+    return obj.route === "elbow" || ((obj.route === "horizontal" || obj.route === "vertical") && !obj.bends?.length);
+  }
+
+  function elbowHandles(points: Point[]) {
+    const internal = points.length > 3;
+    return points.slice(internal ? 1 : 0, internal ? -2 : -1).map((a, i) => {
+      const b = points[i + (internal ? 2 : 1)];
+      return { a, b, point: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    });
+  }
+
   function startConnectorHandle(pt: Point, alt: boolean): boolean {
     const d = docRef.current!;
     const selected = selectedIdsRef.current;
     const obj = selected.length === 1 ? d.objects.find((o) => o.id === selected[0]) : undefined;
     if (!obj || obj.locked || (obj.type !== "line" && obj.type !== "arrow")) return false;
     const points = resolveConnector(obj, d.objects);
+    if (isElbow(obj)) {
+      const tolerance = 9 / viewRef.current.zoom;
+      const endpoint = [0, points.length - 1].find((i) => Math.hypot(points[i].x - pt.x, points[i].y - pt.y) <= tolerance);
+      const segment = elbowHandles(points).find((h) => Math.hypot(h.point.x - pt.x, h.point.y - pt.y) <= tolerance);
+      if (endpoint == null && !segment) return false;
+      dragRef.current = { kind: "connector-handle", connectorId: obj.id, connectorIndex: endpoint,
+        elbowSegment: endpoint == null && segment ? { a: { ...segment.a }, b: { ...segment.b } } : undefined,
+        connectorPoints: points.map((p) => ({ ...p })), beforeObjects: JSON.stringify(d.objects), moved: false, sx: pt.x, sy: pt.y };
+      return true;
+    }
     const hit = connectorHandlePoints(points).find((h) => Math.hypot(h.point.x - pt.x, h.point.y - pt.y) <= 9 / viewRef.current.zoom);
     if (!hit) return false;
     if (alt && !hit.midpoint && hit.index > 0 && hit.index < points.length - 1) {
@@ -2511,9 +2542,14 @@ export function DrawingStudio() {
   function reverseConnector(obj: VecObject) {
     mutateObjects("Reverse line direction", () => {
       const points = resolveConnector(obj, docRef.current!.objects).reverse();
+      const elbow = isElbow(obj);
       [obj.startId, obj.endId] = [obj.endId, obj.startId];
       [obj.startNorm, obj.endNorm] = [obj.endNorm, obj.startNorm];
-      writeConnectorPoints(obj, points);
+      if (elbow) {
+        const a = points[0], b = points[points.length - 1];
+        obj.x = a.x; obj.y = a.y; obj.w = b.x - a.x; obj.h = b.y - a.y;
+        if (obj.elbowFixed) [obj.elbowFixed.a, obj.elbowFixed.b] = [obj.elbowFixed.b, obj.elbowFixed.a];
+      } else writeConnectorPoints(obj, points);
     });
     scheduleRender();
   }
@@ -3177,6 +3213,7 @@ export function DrawingStudio() {
         copy.endId = o.endId ? ids.get(o.endId) ?? null : null;
       }
       copy.x += 16; copy.y += 16;
+      if (copy.elbowFixed) for (const p of [copy.elbowFixed.a, copy.elbowFixed.b]) { p.x += 16; p.y += 16; }
       return copy;
     });
   }
@@ -3841,8 +3878,8 @@ export function DrawingStudio() {
         startObjectCreate(pt, e.shiftKey, tool as ObjectType, false);
         return;
       }
-      if (tool === "arrow" || tool === "connector" || tool === "line" || tool === "curved-arrow") {
-        startConnector(pt, tool === "line" ? "line" : "arrow", tool === "curved-arrow" ? "curved" : undefined);
+      if (tool === "arrow" || tool === "connector" || tool === "line" || tool === "curved-arrow" || tool === "elbow-arrow") {
+        startConnector(pt, tool === "line" ? "line" : "arrow", tool === "curved-arrow" ? "curved" : tool === "elbow-arrow" ? "elbow" : undefined);
         return;
       }
       if (tool === "shape") {
@@ -4037,6 +4074,7 @@ export function DrawingStudio() {
             const line = d.startLines?.[id];
             if (line) {
               o.x = line.x + dx; o.y = line.y + dy; o.w = line.w; o.h = line.h;
+              if (line.elbowFixed) o.elbowFixed = { a: { x: line.elbowFixed.a.x + dx, y: line.elbowFixed.a.y + dy }, b: { x: line.elbowFixed.b.x + dx, y: line.elbowFixed.b.y + dy } };
               const moving = Math.abs(dx) + Math.abs(dy) > 0.01;
               o.startId = !moving || d.startIds?.includes(line.startId ?? "") ? line.startId : null;
               o.endId = !moving || d.startIds?.includes(line.endId ?? "") ? line.endId : null;
@@ -4054,8 +4092,17 @@ export function DrawingStudio() {
         const obj = docRef.current!.objects.find((o) => o.id === d.connectorId);
         const points = d.connectorPoints;
         const index = d.connectorIndex;
-        if (!obj || !points || index == null) return;
+        if (!obj || !points) return;
         if (!d.moved && Math.hypot(pt.x - (d.sx ?? pt.x), pt.y - (d.sy ?? pt.y)) < 3 / viewRef.current.zoom) return;
+        if (d.elbowSegment) {
+          const { a, b } = d.elbowSegment;
+          const horizontal = Math.abs(a.y - b.y) < 0.01;
+          obj.elbowFixed = horizontal
+            ? { a: { x: a.x, y: pt.y }, b: { x: b.x, y: pt.y } }
+            : { a: { x: pt.x, y: a.y }, b: { x: pt.x, y: b.y } };
+          d.moved = true; scheduleRender(); return;
+        }
+        if (index == null) return;
         const last = points.length - 1;
         const isEnd = index === 0 || index === last;
         const hit = isEnd && !e.altKey ? connectorTarget(pt, obj.id) : null;
@@ -4068,7 +4115,10 @@ export function DrawingStudio() {
         points[index] = next;
         if (index === 0) { obj.startId = hit?.obj.id ?? null; obj.startNorm = hit?.norm; }
         if (index === last) { obj.endId = hit?.obj.id ?? null; obj.endNorm = hit?.norm; }
-        writeConnectorPoints(obj, points);
+        if (isElbow(obj)) {
+          const a = points[0], b = points[points.length - 1];
+          obj.x = a.x; obj.y = a.y; obj.w = b.x - a.x; obj.h = b.y - a.y;
+        } else writeConnectorPoints(obj, points);
         d.moved = true;
         scheduleRender();
         return;
@@ -5047,7 +5097,7 @@ export function DrawingStudio() {
   const activeToolDef = MODE_TOOLS[mode].find((t) => t.id === tool);
   const undoEntry = historyRef.current.undoStack[historyRef.current.undoStack.length - 1];
   const redoEntry = historyRef.current.redoStack[historyRef.current.redoStack.length - 1];
-  const boardShapeTool = mode === "whiteboard" && (tool === "rect" || tool === "diamond" || tool === "ellipse" || tool === "line" || tool === "arrow" || tool === "curved-arrow");
+  const boardShapeTool = mode === "whiteboard" && (tool === "rect" || tool === "diamond" || tool === "ellipse" || tool === "line" || tool === "arrow" || tool === "curved-arrow" || tool === "elbow-arrow");
   const shapeOptsVisible =
     ((mode === "paint" || mode === "vector" || mode === "whiteboard") && tool === "shape") ||
     boardShapeTool ||
@@ -5319,7 +5369,7 @@ export function DrawingStudio() {
                   className="w-auto min-w-[108px]"
                 />
               )}
-              {!(mode === "whiteboard" && (tool === "line" || tool === "arrow" || tool === "curved-arrow")) && (
+              {!(mode === "whiteboard" && (tool === "line" || tool === "arrow" || tool === "curved-arrow" || tool === "elbow-arrow")) && (
                 <StudioSelect
                   value={shapeFill}
                   onChange={(v) => setShapeFill(v as "fill" | "stroke")}
@@ -5359,6 +5409,9 @@ export function DrawingStudio() {
           )}
           {mode === "whiteboard" && !focusMode && (
             <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" aria-pressed={tool === "elbow-arrow"} className={chipBtn + (tool === "elbow-arrow" ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")} onClick={() => setTool("elbow-arrow")}>
+                <CornerDownRight className="h-3.5 w-3.5" /> Elbow arrow
+              </button>
               <button type="button" aria-pressed={tool === "curved-arrow"} className={chipBtn + (tool === "curved-arrow" ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")} onClick={() => setTool("curved-arrow")}>
                 <Spline className="h-3.5 w-3.5" /> Curved arrow
               </button>
@@ -5709,12 +5762,11 @@ export function DrawingStudio() {
                               <div className="block">
                                 <span className={miniLabel}>Route</span>
                                 <StudioSelect
-                                  value={single.bends?.length && single.route !== "curved" ? "custom" : single.route ?? "straight"}
-                                  onChange={(v) => { if (v !== "custom") patch({ route: v as ConnectorRoute, bends: [] }, "route", "Change line route"); }}
+                                  value={isElbow(single) ? "elbow" : single.bends?.length && single.route !== "curved" ? "custom" : single.route ?? "straight"}
+                                  onChange={(v) => { if (v !== "custom") patch({ route: v as ConnectorRoute, bends: [], elbowFixed: undefined }, "route", "Change line route"); }}
                                   options={[
                                     { value: "straight", label: "Straight" },
-                                    { value: "horizontal", label: "Elbow, horizontal first" },
-                                    { value: "vertical", label: "Elbow, vertical first" },
+                                    { value: "elbow", label: "Elbow, automatic" },
                                     { value: "curved", label: "Curved" },
                                     ...(single.bends?.length ? [{ value: "custom", label: "Custom points" }] : []),
                                   ]}
@@ -5722,9 +5774,11 @@ export function DrawingStudio() {
                                   className="w-full"
                                 />
                                 <button type="button" className={chipBtn + " mt-2 w-full"} aria-pressed={single.route === "curved"}
-                                  onClick={() => patch({ route: "curved", bends: [] }, "route", "Make line curved")}>
+                                  onClick={() => patch({ route: "curved", bends: [], elbowFixed: undefined }, "route", "Make line curved")}>
                                   <Spline className="h-3.5 w-3.5" /> Make curved
                                 </button>
+                                {isElbow(single) && single.elbowFixed && <button type="button" className={chipBtn + " mt-2 w-full"}
+                                  onClick={() => patch({ elbowFixed: undefined }, "route", "Reset elbow routing")}>Reset automatic routing</button>}
                               </div>
                               {(["start", "end"] as const).map((end) => (
                                 <label key={end} className="block">

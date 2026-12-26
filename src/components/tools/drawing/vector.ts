@@ -3,6 +3,9 @@ import { clamp } from "./util";
 import { connectorLabelBox, connectorPoints, distanceToConnector, smoothConnector } from "./connectors";
 import type { Point } from "./connectors";
 import { boardImage } from "./boardImages";
+import { routeElbow } from "./elbowRouting";
+
+const elbowCache = new WeakMap<VecObject, { key: string; points: Point[] }>();
 
 export function centerOf(obj: { x: number; y: number; w: number; h: number }): { x: number; y: number } {
   return { x: obj.x + obj.w / 2, y: obj.y + obj.h / 2 };
@@ -75,6 +78,15 @@ export function boundsOf(obj: VecObject, all: VecObject[]): Box {
 
 export function resolveConnector(obj: VecObject, all: VecObject[]): Point[] {
   const e = resolveEndpoints(obj, all);
+  if (obj.route === "elbow" || ((obj.route === "horizontal" || obj.route === "vertical") && !obj.bends?.length)) {
+    const key = JSON.stringify([e, obj.route, obj.startId, obj.endId, obj.startNorm, obj.endNorm, obj.elbowFixed,
+      all.filter((o) => o !== obj && !["line", "arrow", "path", "frame", "text"].includes(o.type)).map((o) => [o.id, o.type, o.x, o.y, o.w, o.h, o.rotation, o.visible])]);
+    const cached = elbowCache.get(obj);
+    if (cached?.key === key) return cached.points;
+    const points = routeElbow({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }, obj, all);
+    elbowCache.set(obj, { key, points });
+    return points;
+  }
   return connectorPoints({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }, obj.route, obj.bends);
 }
 

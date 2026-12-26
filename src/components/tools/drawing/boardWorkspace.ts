@@ -18,6 +18,8 @@ export function validBoard(value: unknown): value is BoardSnapshot {
       && [o.name, o.text, o.fontFamily, o.textColor, o.groupId, o.startId, o.endId].every((s) => s == null || typeof s === "string")
       && (o.nodes == null || (Array.isArray(o.nodes) && o.nodes.length <= 10000 && o.nodes.every((n) => n && [n.x, n.y, n.inX, n.inY, n.outX, n.outY].every(Number.isFinite))))
       && (o.bends == null || (Array.isArray(o.bends) && o.bends.length <= 10000 && o.bends.every((b) => b && [b.along, b.side].every(Number.isFinite))))
+      && (o.elbowFixed == null || (o.elbowFixed.a && o.elbowFixed.b && [o.elbowFixed.a.x, o.elbowFixed.a.y, o.elbowFixed.b.x, o.elbowFixed.b.y].every(Number.isFinite)
+        && (Math.abs(o.elbowFixed.a.x - o.elbowFixed.b.x) < 0.01 || Math.abs(o.elbowFixed.a.y - o.elbowFixed.b.y) < 0.01)))
       && (o.imageCrop == null || ([o.imageCrop.x, o.imageCrop.y, o.imageCrop.w, o.imageCrop.h].every((n) => Number.isFinite(n) && n >= 0 && n <= 1) && o.imageCrop.w > 0 && o.imageCrop.h > 0 && o.imageCrop.x + o.imageCrop.w <= 1.000001 && o.imageCrop.y + o.imageCrop.h <= 1.000001))
       && (!o.imageData || /^data:image\/(png|jpeg|webp);base64,/.test(o.imageData)));
 }

@@ -19,6 +19,8 @@ Use Ctrl/Cmd+F to find objects. Ctrl/Cmd+arrow creates a connected node and Alt+
 
 Choose **Curved arrow** in the Board toolbar or press **C**, then drag between points. For an existing line or arrow, select it and choose **Make curved** in the Selection panel. Drag its middle handle to adjust the bend.
 
+Choose **Elbow arrow** or press **G** to draw a right-angle connector. It follows bound shapes and routes around nearby objects. Select it and drag a segment handle to reposition a segment. **Reset automatic routing** restores automatic placement.
+
 Flowchart import accepts a subset of Mermaid flowchart syntax, including `flowchart TD`, `LR`, `BT` and `RL`, rectangular, diamond and circular nodes, and common edge styles. Chart import accepts one `label,value` row per line. Imports create ordinary Studio objects.
 
 Snapshot links contain a copy of the board in the URL fragment. They are unencrypted and have a size limit. Large boards can be shared as project files. Local library items and autosaves stay in browser storage.

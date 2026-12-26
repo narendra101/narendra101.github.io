@@ -15,6 +15,7 @@ export type ToolId =
   | "ellipse"
   | "arrow"
   | "curved-arrow"
+  | "elbow-arrow"
   | "line"
   | "text"
   | "lasso"
@@ -113,7 +114,7 @@ export type ObjectType =
   | "image";
 
 export type Arrowhead = "none" | "arrow" | "triangle" | "dot" | "bar";
-export type ConnectorRoute = "straight" | "horizontal" | "vertical" | "curved";
+export type ConnectorRoute = "straight" | "horizontal" | "vertical" | "curved" | "elbow";
 /** Coordinates in the connector's endpoint basis, so bends follow bound shapes. */
 export interface ConnectorBend { along: number; side: number }
 
@@ -153,6 +154,8 @@ export interface VecObject {
   endHead?: Arrowhead;
   route?: ConnectorRoute;
   bends?: ConnectorBend[];
+  /** A user-positioned orthogonal segment, retained while bound shapes move. */
+  elbowFixed?: { a: { x: number; y: number }; b: { x: number; y: number } };
   lineStyle?: "solid" | "dashed" | "dotted";
   fillStyle?: "solid" | "hachure" | "crosshatch";
   labelBackground?: string;
