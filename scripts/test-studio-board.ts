@@ -34,6 +34,15 @@ test("connector bends round trip and curved routes retain endpoints", () => {
   assert.ok(distanceToConnector(curve[10], curve) < 0.001);
 });
 
+test("curved arrows bend for horizontal and vertical endpoints", () => {
+  for (const end of [{ x: 100, y: 0 }, { x: 0, y: 100 }]) {
+    const points = connectorPoints({ x: 0, y: 0 }, end, "curved");
+    assert.equal(points.length, 3);
+    assert.ok(Math.abs(points[1].x * end.y - points[1].y * end.x) > 0);
+    assert.deepEqual(smoothConnector(points).at(-1), end);
+  }
+});
+
 test("board bounds and share snapshots preserve native objects", async () => {
   const obj = defaultObject("rect", { id: "a", x: -100, y: -50, w: 80, h: 40 });
   assert.deepEqual(boardBounds([obj]), { x: -100, y: -50, w: 80, h: 40 });

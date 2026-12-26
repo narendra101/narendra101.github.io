@@ -29,7 +29,7 @@ export function connectorPoints(start: Point, end: Point, route?: ConnectorRoute
     const y = (start.y + end.y) / 2;
     middle = [{ x: start.x, y }, { x: end.x, y }];
   } else if (route === "curved") {
-    middle = [{ x: start.x + dx * 0.5, y: start.y }, { x: start.x + dx * 0.5, y: end.y }];
+    middle = [{ x: start.x + dx * 0.5 - dy * 0.25, y: start.y + dy * 0.5 + dx * 0.25 }];
   }
   return [start, ...middle, end].filter((p, i, list) =>
     i === 0 || Math.hypot(p.x - list[i - 1].x, p.y - list[i - 1].y) > 0.001

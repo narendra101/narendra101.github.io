@@ -14,6 +14,7 @@ export type ToolId =
   | "diamond"
   | "ellipse"
   | "arrow"
+  | "curved-arrow"
   | "line"
   | "text"
   | "lasso"

@@ -7,7 +7,7 @@ import {
   FlipHorizontal, FlipVertical, Focus, FolderOpen, Frame, Grid3x3, Hand, HelpCircle, Italic, Lasso, Layers, Layers2,
   LayoutGrid, Loader2, Lock, Maximize2, Menu, MessageCircle, MessageSquare, Minus, MousePointer2, PaintBucket, Palette,
   PanelLeft, PanelRight, Pencil, PenTool, Pipette, Plus, RectangleHorizontal, Redo2, RotateCw, Save, Scissors, SendToBack,
-  Shapes, Shuffle, Smile, Sparkles, Square, SquareDashed, StickyNote, Sun, Trash2, Type, Undo2, Unlock, Wand2,
+  Shapes, Shuffle, Smile, Sparkles, Spline, Square, SquareDashed, StickyNote, Sun, Trash2, Type, Undo2, Unlock, Wand2,
   X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { BLEND_MODES, FONT_FAMILIES, defaultMotion, defaultObject, defaultPhotoAdjust } from "./types";
@@ -93,6 +93,7 @@ const MODE_TOOLS: Record<Mode, ToolDefItem[]> = {
     { id: "diamond", label: "Diamond", icon: Diamond, key: "d" },
     { id: "ellipse", label: "Ellipse", icon: Circle, key: "o" },
     { id: "arrow", label: "Arrow", icon: ArrowUpRight, key: "a" },
+    { id: "curved-arrow", label: "Curved arrow", icon: Spline, key: "c" },
     { id: "line", label: "Line", icon: Minus, key: "l" },
     { id: "pen", label: "Draw", icon: Pencil, key: "p" },
     { id: "text", label: "Text", icon: Type, key: "t" },
@@ -180,6 +181,7 @@ interface DragState {
   shapeTool?: string; objType?: ObjectType; isPanel?: boolean; snap?: boolean;
   pinchCenter?: { x: number; y: number }; pinchDist?: number; pinchZoom?: number; pinchX?: number; pinchY?: number;
   connectorType?: "line" | "arrow";
+  connectorRoute?: ConnectorRoute;
   connectorIndex?: number;
   connectorPoints?: Point[];
   connectorId?: string;
@@ -193,7 +195,7 @@ interface LineDraft {
   startNorm?: Point;
   endId?: string;
   endNorm?: Point;
-  style?: Pick<VecObject, "stroke" | "strokeWidth" | "lineStyle" | "dashed" | "endHead">;
+  style?: Partial<Pick<VecObject, "stroke" | "strokeWidth" | "lineStyle" | "dashed" | "endHead" | "route">>;
 }
 
 function isLightHex(hex: string): boolean {
@@ -2081,15 +2083,21 @@ export function DrawingStudio() {
         ctx.restore();
       }
       if (dg && dg.kind === "connector" && dg.startAnchor) {
-        ctx.save();
-        ctx.strokeStyle = ACCENT;
-        ctx.lineWidth = Math.max(2, shapeStrokeWidth) / v.zoom * 0.8;
-        ctx.setLineDash([8 / v.zoom, 6 / v.zoom]);
-        ctx.beginPath();
-        ctx.moveTo(dg.startAnchor.x, dg.startAnchor.y);
-        ctx.lineTo(dg.ex!, dg.ey!);
-        ctx.stroke();
-        ctx.restore();
+        if (dg.connectorRoute === "curved") {
+          const preview = makeConnector("arrow", [dg.startAnchor, { x: dg.ex!, y: dg.ey! }]);
+          preview.route = "curved";
+          drawObject(ctx, preview, []);
+        } else {
+          ctx.save();
+          ctx.strokeStyle = ACCENT;
+          ctx.lineWidth = Math.max(2, shapeStrokeWidth) / v.zoom * 0.8;
+          ctx.setLineDash([8 / v.zoom, 6 / v.zoom]);
+          ctx.beginPath();
+          ctx.moveTo(dg.startAnchor.x, dg.startAnchor.y);
+          ctx.lineTo(dg.ex!, dg.ey!);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
       const lineDraft = lineDraftRef.current;
       if (lineDraft) {
@@ -2496,7 +2504,7 @@ export function DrawingStudio() {
   function writeConnectorPoints(obj: VecObject, points: Point[]) {
     const a = points[0], b = points[points.length - 1];
     obj.x = a.x; obj.y = a.y; obj.w = b.x - a.x; obj.h = b.y - a.y;
-    obj.route = "straight";
+    obj.route = obj.route === "curved" ? "curved" : "straight";
     obj.bends = encodeBends(a, b, points.slice(1, -1));
   }
 
@@ -2728,7 +2736,7 @@ export function DrawingStudio() {
     return hit ? { obj: hit, ...normOnBorder(hit, pt) } : null;
   }
 
-  function startConnector(pt: Point, type: "line" | "arrow" = "arrow") {
+  function startConnector(pt: Point, type: "line" | "arrow" = "arrow", route?: ConnectorRoute) {
     const d = docRef.current!;
     const hit = connectorTarget(pt);
     if (hit) {
@@ -2736,6 +2744,7 @@ export function DrawingStudio() {
     } else {
       dragRef.current = { kind: "connector", connectorType: type, sx: pt.x, sy: pt.y, ex: pt.x, ey: pt.y, startAnchor: { x: pt.x, y: pt.y }, snapId: null, beforeObjects: JSON.stringify(d.objects) };
     }
+    if (dragRef.current) dragRef.current.connectorRoute = route;
     scheduleRender();
   }
 
@@ -3832,8 +3841,8 @@ export function DrawingStudio() {
         startObjectCreate(pt, e.shiftKey, tool as ObjectType, false);
         return;
       }
-      if (tool === "arrow" || tool === "connector" || tool === "line") {
-        startConnector(pt, tool === "line" ? "line" : "arrow");
+      if (tool === "arrow" || tool === "connector" || tool === "line" || tool === "curved-arrow") {
+        startConnector(pt, tool === "line" ? "line" : "arrow", tool === "curved-arrow" ? "curved" : undefined);
         return;
       }
       if (tool === "shape") {
@@ -4420,6 +4429,7 @@ export function DrawingStudio() {
           lineDraftRef.current = {
             type: d.connectorType ?? "arrow", points: [{ x: startAnchor.x, y: startAnchor.y }],
             cursor: { x: startAnchor.x, y: startAnchor.y }, startId: startAnchor.id, startNorm: d.startNorm,
+            style: d.connectorRoute ? { route: d.connectorRoute } : undefined,
           };
           setTool(d.connectorType ?? "arrow");
           bump();
@@ -4441,6 +4451,7 @@ export function DrawingStudio() {
         }
         if (!startObj && !endObj && Math.hypot(ex - sx, ey - sy) < 8) break;
         const obj = makeConnector(d.connectorType ?? "arrow", [{ x: sx, y: sy }, { x: ex, y: ey }], startAnchor.id, d.startNorm, d.snapId ?? undefined, endNorm);
+        if (d.connectorRoute) obj.route = d.connectorRoute;
         docNow.objects.push(obj);
         pushObjectsHistory("Add connector", d.beforeObjects!, JSON.stringify(docNow.objects));
         setSelectedIds([obj.id]);
@@ -5036,7 +5047,7 @@ export function DrawingStudio() {
   const activeToolDef = MODE_TOOLS[mode].find((t) => t.id === tool);
   const undoEntry = historyRef.current.undoStack[historyRef.current.undoStack.length - 1];
   const redoEntry = historyRef.current.redoStack[historyRef.current.redoStack.length - 1];
-  const boardShapeTool = mode === "whiteboard" && (tool === "rect" || tool === "diamond" || tool === "ellipse" || tool === "line" || tool === "arrow");
+  const boardShapeTool = mode === "whiteboard" && (tool === "rect" || tool === "diamond" || tool === "ellipse" || tool === "line" || tool === "arrow" || tool === "curved-arrow");
   const shapeOptsVisible =
     ((mode === "paint" || mode === "vector" || mode === "whiteboard") && tool === "shape") ||
     boardShapeTool ||
@@ -5308,7 +5319,7 @@ export function DrawingStudio() {
                   className="w-auto min-w-[108px]"
                 />
               )}
-              {!(mode === "whiteboard" && (tool === "line" || tool === "arrow")) && (
+              {!(mode === "whiteboard" && (tool === "line" || tool === "arrow" || tool === "curved-arrow")) && (
                 <StudioSelect
                   value={shapeFill}
                   onChange={(v) => setShapeFill(v as "fill" | "stroke")}
@@ -5348,6 +5359,9 @@ export function DrawingStudio() {
           )}
           {mode === "whiteboard" && !focusMode && (
             <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" aria-pressed={tool === "curved-arrow"} className={chipBtn + (tool === "curved-arrow" ? " !border-[#ff8a4c]/60 !bg-[#ff8a4c]/15 !text-[#ffd0ae]" : "")} onClick={() => setTool("curved-arrow")}>
+                <Spline className="h-3.5 w-3.5" /> Curved arrow
+              </button>
               <button type="button" className={chipBtn} onClick={() => setBoardPanel("find")}>Find</button>
               <button type="button" className={chipBtn} onClick={() => setBoardPanel("library")}>Library</button>
               <button type="button" className={chipBtn} onClick={() => setBoardPanel("diagram")}>Import diagram</button>
@@ -5692,7 +5706,7 @@ export function DrawingStudio() {
                           {(single.type === "line" || single.type === "arrow") && (
                             <div className="space-y-2.5 rounded-xl border border-white/10 bg-black/20 p-3">
                               <span className={miniLabel}>Line and arrow</span>
-                              <label className="block">
+                              <div className="block">
                                 <span className={miniLabel}>Route</span>
                                 <StudioSelect
                                   value={single.bends?.length && single.route !== "curved" ? "custom" : single.route ?? "straight"}
@@ -5707,7 +5721,11 @@ export function DrawingStudio() {
                                   title="Line route"
                                   className="w-full"
                                 />
-                              </label>
+                                <button type="button" className={chipBtn + " mt-2 w-full"} aria-pressed={single.route === "curved"}
+                                  onClick={() => patch({ route: "curved", bends: [] }, "route", "Make line curved")}>
+                                  <Spline className="h-3.5 w-3.5" /> Make curved
+                                </button>
+                              </div>
                               {(["start", "end"] as const).map((end) => (
                                 <label key={end} className="block">
                                   <span className={miniLabel}>{end === "start" ? "Start arrowhead" : "End arrowhead"}</span>
