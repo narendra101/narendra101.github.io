@@ -1,7 +1,7 @@
-const CACHE = "drawing-studio-v1";
+const CACHE = "drawing-studio-v2";
 const SHELL = "/tools/drawing-studio/";
 const isAsset = (url) => url.origin === self.location.origin &&
-  (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/excalidraw-assets/"));
+  (url.pathname.startsWith("/assets/"));
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
