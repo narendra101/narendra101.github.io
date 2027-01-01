@@ -4,24 +4,28 @@ const AISkillsGlowCard = lazy(() => import("./skills/AISkillsGlowCard").then((mo
 
 const skillCategories = [
   {
-    title: "GenAI & Tech",
-    skills: ["Generative AI", "LLM", "LLM Agents", "OpenAI", "Anthropic", "Agno Agents", "Prompt Engineering", "Cursor", "Claude Code", "Python Web Scrapping"]
+    title: "AI & Agentic Systems",
+    skills: ["Generative AI", "LLMs", "LLM Agents", "Agno Agents", "Agentic Workflows", "RAG", "LangChain", "LiteLLM", "OpenAI", "Anthropic", "Prompt Engineering", "Context Engineering", "Vector Databases", "ChromaDB", "Pinecone"]
   },
   {
-    title: "Frontend Development",
-    skills: ["HTML", "CSS", "JavaScript", "ReactJS", "NextJS", "THREEJS", "TailwindCSS", "Jquery", "Bootstrap 5"]
+    title: "Data Engineering & Databases",
+    skills: ["Python", "SQL", "Data Pipelines", "Data Ingestion", "Data Transformation", "SQL Optimization", "Snowflake", "PostgreSQL", "MySQL", "SQLite", "MongoDB", "Redis", "Valkey", "NumPy", "pandas", "Data Science", "Web Scraping"]
+  },
+  {
+    title: "Frontend & Mobile",
+    skills: ["HTML", "CSS", "JavaScript", "TypeScript", "React", "Next.js", "Three.js", "Tailwind CSS", "jQuery", "Bootstrap", "Chrome Extension Development", "Mobile App Development"]
   },
   {
     title: "Backend Development",
-    skills: ["Python", "FastAPI", "SQLAlchemy", "NodeJS", "Django", "Flask", "Expressjs 5"]
+    skills: ["FastAPI", "Django", "Flask", "Sanic", "Node.js", "Express.js", "SQLAlchemy", "REST APIs", "Microservices", "RabbitMQ", "Caching", "PHP", "Java", "C", "C++"]
   },
   {
-    title: "Databases",
-    skills: ["MySQL", "PostgreSQL", "SQLite3", "MongoDB"]
+    title: "Cloud, DevOps & Testing",
+    skills: ["AWS", "Amazon EC2", "Amazon ECS", "Amazon S3", "Azure", "Azure Container Apps", "Docker", "Docker Compose", "Podman", "GitHub Actions", "Jenkins", "CI/CD", "Nginx", "Application Logging", "Deployment", "Scaling", "Distributed Scaling", "Unit Testing", "Automated Testing", "Test Framework Development"]
   },
   {
-    title: "Tools & Libraries",
-    skills: ["AWS (EC2)", "Swagger", "Docker", "Github", "Jenkins", "Numpy", "Pandas", "Regex", "C/C++"]
+    title: "Developer Tools & Platforms",
+    skills: ["Git", "GitHub", "Bitbucket", "VS Code", "Cursor", "Claude Code", "GitHub Copilot", "Antigravity", "Linux", "Windows", "Shell Scripting", "Swagger", "Regex"]
   }
 ];
 
