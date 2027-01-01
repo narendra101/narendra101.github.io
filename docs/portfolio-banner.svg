@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
+  <title id="title">Narendra Anyam — Portfolio</title>
+  <desc id="desc">A dark, warm-accented banner for a data, full-stack and AI engineering portfolio.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#111923"/><stop offset="1" stop-color="#101016"/></linearGradient>
+    <linearGradient id="accent" x2="1" y2="1"><stop stop-color="#ffd39a"/><stop offset="1" stop-color="#f07c57"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#b2bfd3" stroke-opacity=".08"/></pattern>
+  </defs>
+  <rect width="1200" height="340" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="340" rx="22" fill="url(#grid)"/>
+  <g fill="none" stroke="url(#accent)" opacity=".8">
+    <ellipse cx="1000" cy="170" rx="159" ry="69" transform="rotate(-29 1000 170)" stroke-width="1.5"/>
+    <ellipse cx="1000" cy="170" rx="159" ry="69" transform="rotate(29 1000 170)" stroke-width="1.5"/>
+    <ellipse cx="1000" cy="170" rx="159" ry="69" transform="rotate(90 1000 170)" stroke-width="1.5"/>
+    <circle cx="1000" cy="170" r="46" stroke-width="1"/>
+  </g>
+  <circle cx="1000" cy="170" r="8" fill="#ffb879"/>
+  <circle cx="1122" cy="100" r="5" fill="#ffd39a"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="62" y="77" fill="#ffb879" font-size="14" font-weight="700" letter-spacing="3">ENGINEERING PORTFOLIO</text>
+    <text x="58" y="163" fill="#f7f4ef" font-size="64" font-weight="700" letter-spacing="-3">Narendra Anyam</text>
+    <text x="62" y="213" fill="#c2c5d0" font-size="24">Data Engineering · Full-Stack · Applied AI</text>
+    <path d="M62 255H580" stroke="#ffb879" stroke-opacity=".55"/>
+    <text x="62" y="292" fill="#9fa9ba" font-size="16" letter-spacing="1">SYSTEMS, INTERFACES &amp; INTELLIGENT TOOLS</text>
+  </g>
+</svg>
