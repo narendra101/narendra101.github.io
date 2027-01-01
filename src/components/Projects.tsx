@@ -12,6 +12,16 @@ const projects = [
     href: "https://narendra101.github.io/strivex/",
     linkLabel: "Open the app",
   },
+  {
+    name: "Career Studio",
+    number: "02",
+    tagline: "A local-first AI workspace for job applications.",
+    description:
+      "A Chrome side panel and Python service that retrieve relevant career evidence with SQLite FTS5 and optional local embeddings, draft editable answers, and prepare tailored resumes for review. The walkthrough uses synthetic demo data.",
+    tags: ["Chrome Extension", "Python", "RAG", "SQLite", "Local AI"],
+    href: "/career-studio-demo.mp4",
+    linkLabel: "Watch the demo",
+  },
 ];
 
 export const Projects = ({ themeColor }: { themeColor?: string }) => {
