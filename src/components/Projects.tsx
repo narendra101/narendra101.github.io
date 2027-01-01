@@ -1,26 +1,17 @@
 import { motion } from "motion/react";
 import { ArrowUpRight } from "lucide-react";
+import { CareerStudioShowcase } from "./CareerStudioShowcase";
 
 const projects = [
   {
     name: "Strivex",
-    number: "01",
+    number: "02",
     tagline: "A calm, local-first personal command center.",
     description:
       "Plan tasks on a list or a board, track time, keep a calendar and a stopwatch in one place. It saves on your device, works offline, and needs no account or server.",
     tags: ["React", "TypeScript", "Tauri", "PWA", "Local-first"],
     href: "https://narendra101.github.io/strivex/",
     linkLabel: "Open the app",
-  },
-  {
-    name: "Career Studio",
-    number: "02",
-    tagline: "A local-first AI workspace for job applications.",
-    description:
-      "A Chrome side panel and Python service that retrieve relevant career evidence with SQLite FTS5 and optional local embeddings, draft editable answers, and prepare tailored resumes for review. The walkthrough uses synthetic demo data.",
-    tags: ["Chrome Extension", "Python", "RAG", "SQLite", "Local AI"],
-    href: "/career-studio-demo.mp4",
-    linkLabel: "Watch the demo",
   },
 ];
 
@@ -35,6 +26,7 @@ export const Projects = ({ themeColor }: { themeColor?: string }) => {
         </div>
 
         <div className="grid gap-6">
+          <CareerStudioShowcase />
           {projects.map((project, idx) => (
             <motion.a
               key={project.name}
