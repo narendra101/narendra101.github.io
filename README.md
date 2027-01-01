@@ -28,6 +28,14 @@ This is my personal portfolio, built to share my work across data engineering, f
 | [Browser tools](https://narendra101.github.io/tools/) | Utilities for text, data, media, development and security |
 | [Drawing Studio](https://narendra101.github.io/tools/drawing-studio/) | A browser-based drawing workspace with painting, vector, board and motion tools |
 
+## Featured project — Career Studio
+
+A local-first Chrome extension and Python service for reviewing job fields, retrieving career evidence, and drafting editable application answers.
+
+[![Career Studio interface walkthrough](./public/career-studio-panel.gif)](https://narendra101.github.io/career-studio-demo.mp4)
+
+The walkthrough uses fictional data and simulated responses. [Watch the video](https://narendra101.github.io/career-studio-demo.mp4) or [request setup help](mailto:narendra11470@gmail.com?subject=Career%20Studio%20setup%20help).
+
 ## Built with
 
 - **Interface** — React, TypeScript, Vite and Tailwind CSS
